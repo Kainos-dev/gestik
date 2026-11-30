@@ -3,20 +3,23 @@
 
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 
 import {
     GastoFijoSchema,
     GastoFijoInput,
-    CATEGORIAS_GASTO,
+    GastoFijoDatos,
+    CATEGORIAS_GASTO_FIJO,
     FRECUENCIAS_GASTO,
     ESTADOS_GASTO_FIJO,
     ORIGENES_FONDOS,
 } from '../schema';
 import { crearGastoFijo, editarGastoFijo } from '../actions';
-import { GastoFijo } from '../types';
+import { GastoFijo, GastoPosterior } from '../types';
+import { fechasDePago, proximoVencimientoAlEditar, seReabre, siguientePago } from '../calendario';
+import { hoyEnArgentina } from '@/features/services/calendario';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,7 +34,8 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { CATEGORIA_GASTO_LABELS, FRECUENCIA_GASTO_LABELS, ESTADO_STYLES, ORIGEN_FONDOS_LABELS } from '@/lib/constants';
-import { MONEDAS } from '@/lib/moneda';
+import { MONEDAS, formatCurrency } from '@/lib/moneda';
+import { dateToSqlDateString, formatDate } from '@/lib/utils';
 import { DatePicker } from '@/components/shared/date-picker';
 
 interface GastoFijoFormProps {
@@ -48,27 +52,61 @@ export function GastoFijoForm({ gastoFijo, onSuccess }: GastoFijoFormProps) {
         register,
         handleSubmit,
         control,
+        watch,
         formState: { errors },
-    } = useForm<GastoFijoInput>({
+    } = useForm<GastoFijoInput, undefined, GastoFijoDatos>({
         resolver: zodResolver(GastoFijoSchema),
         defaultValues: {
             nombre: gastoFijo?.nombre ?? '',
-            categoria: gastoFijo?.categoria ?? 'SOFTWARE',
+            // Si tuviera una categoría que ya no se ofrece, hay que elegir otra.
+            categoria: gastoFijo
+                ? CATEGORIAS_GASTO_FIJO.find((categoria) => categoria === gastoFijo.categoria)
+                : 'SOFTWARE',
             monto: gastoFijo?.monto ?? 0,
             moneda: gastoFijo?.moneda ?? 'ARS',
             frecuencia: gastoFijo?.frecuencia ?? 'MENSUAL',
             origenFondos: gastoFijo?.origenFondos ?? 'CUENTA',
-            fechaInicio: gastoFijo?.fechaInicio ?? new Date(),
+            // Medianoche UTC del día de hoy en Argentina (con new Date(), después de
+            // las 21 hs quedaba la fecha de mañana).
+            fechaInicio: gastoFijo?.fechaInicio ?? new Date(`${hoyEnArgentina()}T00:00:00Z`),
+            fechaFin: gastoFijo?.fechaFin ?? null,
             estado: gastoFijo?.estado,
             notas: gastoFijo?.notas ?? '',
         },
     });
 
-    function onSubmit(data: GastoFijoInput) {
+    const fechaInicio = watch('fechaInicio') as Date;
+    const fechaFin = watch('fechaFin') ?? null;
+    const hoy = hoyEnArgentina();
+
+    // Gastos ya registrados después de la fecha elegida: se guarda para qué
+    // fecha se avisó, así que elegir otra vuelve a pedir la confirmación.
+    const [conflicto, setConflicto] = useState<{ fechaFin: string | null; gastos: GastoPosterior[] } | null>(null);
+    const conflictoVigente = conflicto && conflicto.fechaFin === fechaFin ? conflicto.gastos : null;
+
+    // Mismo calendario que usa el servidor, con lo que está cargado en el formulario.
+    const regla = { fechaInicio, frecuencia: watch('frecuencia') };
+    const reabre = Boolean(gastoFijo && seReabre(gastoFijo.fechaFin, fechaFin, hoy));
+    const proximo = gastoFijo
+        ? proximoVencimientoAlEditar(gastoFijo, { ...regla, fechaFin }, hoy)
+        : siguientePago(fechaInicio, regla);
+    const pagos = fechasDePago(regla, proximo);
+    const ultimoIncluido = fechaFin ? pagos.findLast((pago) => pago <= fechaFin) : undefined;
+    const primerExcluido = fechaFin ? pagos.find((pago) => pago > fechaFin) : undefined;
+
+    function onSubmit(data: GastoFijoDatos) {
         startTransition(async () => {
             try {
                 if (esEdicion && gastoFijo) {
-                    await editarGastoFijo(gastoFijo.id, data);
+                    const resultado = await editarGastoFijo(gastoFijo.id, data, Boolean(conflictoVigente));
+                    if (!resultado.ok) {
+                        if (resultado.gastosPosteriores) {
+                            setConflicto({ fechaFin: data.fechaFin, gastos: resultado.gastosPosteriores });
+                        } else {
+                            toast.error(resultado.error);
+                        }
+                        return;
+                    }
                     toast.success('Gasto fijo actualizado');
                 } else {
                     await crearGastoFijo(data);
@@ -98,12 +136,14 @@ export function GastoFijoForm({ gastoFijo, onSuccess }: GastoFijoFormProps) {
                         name="categoria"
                         control={control}
                         render={({ field }) => (
-                            <Select value={field.value} onValueChange={field.onChange}>
+                            <Select value={field.value ?? null} onValueChange={field.onChange}>
                                 <SelectTrigger id="categoria">
-                                    <SelectValue>{(value: string) => CATEGORIA_GASTO_LABELS[value] ?? value}</SelectValue>
+                                    <SelectValue>
+                                        {(value: string | null) => (value && CATEGORIA_GASTO_LABELS[value]) ?? 'Elegir categoría'}
+                                    </SelectValue>
                                 </SelectTrigger>
                                 <SelectContent>
-                                    {CATEGORIAS_GASTO.map((categoria) => (
+                                    {CATEGORIAS_GASTO_FIJO.map((categoria) => (
                                         <SelectItem key={categoria} value={categoria}>
                                             {CATEGORIA_GASTO_LABELS[categoria]}
                                         </SelectItem>
@@ -112,6 +152,7 @@ export function GastoFijoForm({ gastoFijo, onSuccess }: GastoFijoFormProps) {
                             </Select>
                         )}
                     />
+                    {errors.categoria && <p className="text-sm text-red-600">{errors.categoria.message}</p>}
                 </div>
 
                 <div className="space-y-1.5">
@@ -179,6 +220,62 @@ export function GastoFijoForm({ gastoFijo, onSuccess }: GastoFijoFormProps) {
             </div>
 
             <div className="space-y-1.5">
+                <Label htmlFor="fechaFin">Fecha de finalización (opcional)</Label>
+                <Controller
+                    name="fechaFin"
+                    control={control}
+                    render={({ field }) => (
+                        <DatePicker
+                            id="fechaFin"
+                            value={field.value ? new Date(`${field.value}T00:00:00Z`) : undefined}
+                            onChange={(fecha) => field.onChange(dateToSqlDateString(fecha))}
+                            onClear={() => field.onChange(null)}
+                            placeholder="Sin finalización programada"
+                            marcados={pagos}
+                            leyendaMarcados="Día de pago"
+                            desde={fechaInicio}
+                            mesInicial={proximo ?? fechaInicio}
+                        />
+                    )}
+                />
+                <p className="text-xs text-muted-foreground">
+                    Se incluyen los pagos hasta ese día, inclusive. Después no se generan más ni cuenta en los totales
+                    de los meses siguientes.
+                </p>
+                {fechaFin && (
+                    <p className="text-xs">
+                        {ultimoIncluido
+                            ? `Último pago por generar: ${formatDate(ultimoIncluido)}.`
+                            : 'No queda ningún pago por generar.'}
+                        {primerExcluido && ` El del ${formatDate(primerExcluido)} queda afuera.`}
+                    </p>
+                )}
+                {reabre && (
+                    <p className="text-xs text-muted-foreground">
+                        Este gasto ya había terminado: no se generan los pagos anteriores a hoy.
+                    </p>
+                )}
+                {errors.fechaFin && <p className="text-sm text-red-600">{errors.fechaFin.message}</p>}
+            </div>
+
+            {conflictoVigente && (
+                <div role="alert" className="space-y-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+                    <p className="font-medium">Hay gastos ya registrados después de esa fecha:</p>
+                    <ul className="list-disc pl-5">
+                        {conflictoVigente.map((gasto) => (
+                            <li key={gasto.id}>
+                                {formatDate(gasto.fecha)}: {formatCurrency(gasto.monto, gasto.moneda)}
+                            </li>
+                        ))}
+                    </ul>
+                    <p>
+                        No se borran: si guardás igual, se conservan y siguen contando en los saldos. Si alguno no
+                        corresponde, anulalo en Historial de Gastos.
+                    </p>
+                </div>
+            )}
+
+            <div className="space-y-1.5">
                 <Label htmlFor="origenFondos">Cuenta de pago</Label>
                 <Controller
                     name="origenFondos"
@@ -232,7 +329,13 @@ export function GastoFijoForm({ gastoFijo, onSuccess }: GastoFijoFormProps) {
             </div>
 
             <Button type="submit" disabled={isPending} className="w-full">
-                {isPending ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Crear gasto fijo'}
+                {isPending
+                    ? 'Guardando...'
+                    : conflictoVigente
+                      ? 'Guardar y conservar esos gastos'
+                      : esEdicion
+                        ? 'Guardar cambios'
+                        : 'Crear gasto fijo'}
             </Button>
         </form>
     );

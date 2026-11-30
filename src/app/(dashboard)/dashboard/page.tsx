@@ -1,5 +1,5 @@
 // src/app/(dashboard)/dashboard/page.tsx
-import { CargoFacturadoMes, getCargosFacturadoMes, getCargosProyectadosMes } from '@/features/dashboard/queries';
+import { CargoFacturadoMes, getCargosFacturadoMes, getCargosProyectadosMeses } from '@/features/dashboard/queries';
 import { KpiDetalleCard } from '@/features/dashboard/components/kpi-detalle-card';
 import { DetalleFacturado } from '@/features/dashboard/components/kpi-detalle-listas';
 import {
@@ -57,41 +57,43 @@ export default async function DashboardPage() {
     const mesAnterior = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() - 1, 1));
     const mesSiguiente = new Date(Date.UTC(hoy.getUTCFullYear(), hoy.getUTCMonth() + 1, 1));
 
-    // Antes de calcular nada en pesos, completa el histórico del blue hasta
-    // hoy (como mucho una vez cada 10 minutos; si la API falla sigue con lo
-    // que ya hay guardado).
-    await actualizarCotizacionesBlue();
-
+    // Antes de calcular nada que use el blue se completa su histórico hasta hoy
+    // (como mucho una vez cada 10 minutos; si la API falla sigue con lo que ya
+    // hay guardado). Lo que no depende del blue se consulta mientras tanto.
     const [
-        cargosMesActual,
-        cargosMesAnterior,
-        cargosMesSiguiente,
-        cargosProyectadosMesActual,
-        cargosProyectadosMesSiguiente,
-        mesesPendientesDeReparto,
+        [
+            cargosMesActual,
+            cargosMesAnterior,
+            cargosMesSiguiente,
+            [cargosProyectadosMesActual, cargosProyectadosMesSiguiente],
+            mesesPendientesDeReparto,
+            disponibleEnCuenta,
+            cajaDeAhorro,
+            movimientosCuenta,
+            movimientosAhorro,
+        ],
         repartos,
-        disponibleEnCuenta,
-        cajaDeAhorro,
-        movimientosCuenta,
-        movimientosAhorro,
         arq,
         movimientosArq,
         porcentajesSueldo,
         gastosFijos,
         cotizacionArq,
     ] = await Promise.all([
-        getCargosFacturadoMes(mesActual),
-        getCargosFacturadoMes(mesAnterior),
-        getCargosFacturadoMes(mesSiguiente),
-        getCargosProyectadosMes(mesActual),
-        getCargosProyectadosMes(mesSiguiente),
-        getMesesPendientesDeReparto(),
+        actualizarCotizacionesBlue().then(() =>
+            Promise.all([
+                getCargosFacturadoMes(mesActual),
+                getCargosFacturadoMes(mesAnterior),
+                getCargosFacturadoMes(mesSiguiente),
+                getCargosProyectadosMeses([mesActual, mesSiguiente]),
+                getMesesPendientesDeReparto(),
+                getDisponibleEnCuenta(),
+                getCajaDeAhorro(),
+                getMovimientosCuenta(),
+                getMovimientosAhorro(),
+            ])
+        ),
         getRepartosMensuales(),
-        getDisponibleEnCuenta(),
-        getCajaDeAhorro(),
-        getMovimientosCuenta(),
-        getMovimientosAhorro(),
-        getSaldoArq(),
+        getSaldoArq(), // en ARQ no se convierte nada: pesos y USDC van por separado
         getMovimientosArq(),
         getPorcentajesSueldo(),
         getGastosFijos(),
@@ -100,7 +102,7 @@ export default async function DashboardPage() {
 
     // "Ingresa" / "Va a ingresar" = cargos que ya existen y vencen ese mes,
     // más los que todavía no se generaron porque su período no arrancó (ver
-    // getCargosProyectadosMes).
+    // getCargosProyectadosMeses).
     const cargosIngresan = [...cargosMesActual, ...cargosProyectadosMesActual];
     const cargosVanAIngresar = [...cargosMesSiguiente, ...cargosProyectadosMesSiguiente];
 

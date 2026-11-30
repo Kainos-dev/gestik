@@ -8,7 +8,6 @@ import { calcularEstadoDeuda, calcularPendientePorMoneda } from '../services';
 import { MONEDAS, formatCurrency } from '@/lib/moneda';
 import { DeudasTable } from './deudas-table';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import {
     Select,
     SelectContent,
@@ -16,7 +15,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { cn } from '@/lib/utils';
+import { BarraHerramientas, BotoneraVistas } from '@/components/shared/barra-herramientas';
 
 type Vista = 'ACTIVAS' | 'TODAS' | 'ELIMINADAS';
 
@@ -44,7 +43,7 @@ export function DeudasPanel({
     reposicionesPorDeuda,
     acciones,
 }: {
-    acciones?: ReactNode; // "Gestionar Integrantes" y "Nueva deuda", a la derecha de las vistas
+    acciones?: ReactNode; // "Integrantes" y "Nueva deuda", al final del renglón
     deudas: Deuda[];
     integrantes: Integrante[]; // todas, para el filtro (incluidas las desactivadas)
     integrantesActivos: Integrante[]; // para el formulario de edición
@@ -59,9 +58,10 @@ export function DeudasPanel({
     // porque sale de las mismas deudas que llegan del servidor.
     const pendientePersona = calcularPendientePorMoneda(porPersona);
     const visibles = porPersona.filter((d) => perteneceAVista(d, vista));
-    const cantidadPorVista = Object.fromEntries(
-        VISTAS.map((v) => [v.value, porPersona.filter((d) => perteneceAVista(d, v.value)).length])
-    ) as Record<Vista, number>;
+    const vistas = VISTAS.map((v) => ({
+        ...v,
+        cantidad: porPersona.filter((d) => perteneceAVista(d, v.value)).length,
+    }));
 
     // Sólo personas que tienen alguna deuda: elegir una sin deudas no mostraría nada.
     const personasConDeudas = integrantes.filter((i) => deudas.some((d) => d.integranteId === i.id));
@@ -72,63 +72,41 @@ export function DeudasPanel({
 
     return (
         <div className="space-y-3">
-            {/* Renglón 1: vistas a la izquierda, acciones a la derecha. */}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div role="group" aria-label="Vista de deudas" className="inline-flex w-full rounded-md border p-0.5 sm:w-auto">
-                    {VISTAS.map((v) => (
-                        <Button
-                            key={v.value}
-                            type="button"
-                            size="sm"
-                            variant={vista === v.value ? 'default' : 'ghost'}
-                            aria-pressed={vista === v.value}
-                            className={cn('flex-1 sm:flex-none', v.value === 'ELIMINADAS' && vista !== v.value && 'text-muted-foreground')}
-                            onClick={() => setVista(v.value)}
-                        >
-                            {v.label}
-                            <span className="text-xs opacity-70">{cantidadPorVista[v.value]}</span>
-                        </Button>
-                    ))}
-                </div>
-                {acciones && <div className="flex flex-wrap gap-2 sm:justify-end">{acciones}</div>}
-            </div>
-
-            {/* Renglón 2: buscador y filtro por persona. */}
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                <Input
-                    placeholder="Buscar deuda..."
-                    value={busqueda}
-                    onChange={(e) => setBusqueda(e.target.value)}
-                    aria-label="Buscar deuda"
-                    className="sm:flex-1"
-                />
-                <div className="flex items-center gap-2 sm:flex-1">
-                    <Select value={persona} onValueChange={(value) => setPersona(value ?? TODAS_LAS_PERSONAS)}>
-                        <SelectTrigger aria-label="Filtrar por persona" className="w-full">
-                            <SelectValue>{(value: string | null) => nombrePersona(value)}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value={TODAS_LAS_PERSONAS}>Todas las personas</SelectItem>
-                            {personasConDeudas.map((integrante) => (
-                                <SelectItem key={integrante.id} value={integrante.id}>
-                                    {integrante.nombre}
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                    {persona !== TODAS_LAS_PERSONAS && (
-                        <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label="Ver todas las personas"
-                            onClick={() => setPersona(TODAS_LAS_PERSONAS)}
-                        >
-                            <X className="h-4 w-4" />
-                        </Button>
-                    )}
-                </div>
-            </div>
+            <BarraHerramientas
+                buscador={{ placeholder: 'Buscar deuda...', value: busqueda, onChange: setBusqueda }}
+                filtros={
+                    <>
+                        <BotoneraVistas etiqueta="Vista de deudas" vistas={vistas} actual={vista} onChange={setVista} />
+                        <div className="flex items-center gap-2">
+                            <Select value={persona} onValueChange={(value) => setPersona(value ?? TODAS_LAS_PERSONAS)}>
+                                <SelectTrigger aria-label="Filtrar por persona" className="w-full sm:w-44">
+                                    <SelectValue>{(value: string | null) => nombrePersona(value)}</SelectValue>
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value={TODAS_LAS_PERSONAS}>Todas las personas</SelectItem>
+                                    {personasConDeudas.map((integrante) => (
+                                        <SelectItem key={integrante.id} value={integrante.id}>
+                                            {integrante.nombre}
+                                        </SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                            {persona !== TODAS_LAS_PERSONAS && (
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon"
+                                    aria-label="Ver todas las personas"
+                                    onClick={() => setPersona(TODAS_LAS_PERSONAS)}
+                                >
+                                    <X className="h-4 w-4" />
+                                </Button>
+                            )}
+                        </div>
+                    </>
+                }
+                acciones={acciones}
+            />
 
             {/* Con "Todas las personas" ya están los totales generales arriba
                 (DeudasTotales); con una persona elegida, lo que le debemos hoy. */}

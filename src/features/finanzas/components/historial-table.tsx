@@ -55,14 +55,16 @@ const columns: ColumnDef<Pago>[] = [
 
 export function HistorialTable({ pagos }: { pagos: Pago[] }) {
     return (
-        <div className="space-y-3">
-            <div className="flex justify-end">
+        <DataTable
+            columns={columns}
+            data={pagos}
+            searchPlaceholder="Buscar en el historial..."
+            acciones={
                 <Button variant="outline" size="sm" onClick={() => exportarCsv(pagos)}>
                     <Download className="h-4 w-4 mr-2" />
                     Exportar CSV
                 </Button>
-            </div>
-            <DataTable columns={columns} data={pagos} searchPlaceholder="Buscar en el historial..." />
-        </div>
+            }
+        />
     );
 }

@@ -1,7 +1,8 @@
 // src/components/layout/sidebar.tsx
 'use client';
 
-import Link from 'next/link';
+import Link, { useLinkStatus } from 'next/link';
+import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
 import { LayoutDashboard, Users, CreditCard, Receipt, TrendingUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -14,6 +15,24 @@ const NAV_ITEMS = [
     { href: '/gastos', label: 'Gastos', icon: Receipt },
     { href: '/gestion', label: 'Gestión General', icon: TrendingUp },
 ];
+
+// Barra fina arriba de todo desde que se toca una sección hasta que llega su
+// contenido. Reemplaza a un loading.tsx a propósito: React demora unos 300 ms en
+// cambiar un esqueleto por el contenido, aunque el servidor ya haya respondido.
+// Va en un portal porque en mobile el menú se cierra (y se corre) al tocarlo.
+function BarraDeCarga() {
+    const { pending } = useLinkStatus();
+    if (!pending) return null;
+    return createPortal(
+        <div
+            role="status"
+            aria-label="Cargando"
+            data-cargando="true"
+            className="pointer-events-none fixed inset-x-0 top-0 z-[60] h-1 animate-pulse bg-primary"
+        />,
+        document.body
+    );
+}
 
 export function Sidebar() {
     const pathname = usePathname();
@@ -56,6 +75,7 @@ export function Sidebar() {
                             >
                                 <Icon className="h-4 w-4" />
                                 {label}
+                                <BarraDeCarga />
                             </Link>
                         );
                     })}

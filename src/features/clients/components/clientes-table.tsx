@@ -50,7 +50,6 @@ export function ClientesTable({ clientes }: { clientes: Cliente[] }) {
             columns={columns}
             data={clientes}
             searchPlaceholder="Buscar Cliente"
-            buscadorAncho
             acciones={<NuevoClienteDialog />}
         />
     );

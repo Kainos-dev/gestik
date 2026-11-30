@@ -142,6 +142,12 @@ export async function getCargosFacturadoMes(mes: Date = new Date()): Promise<Car
 // services/calendario.ts). Se suma a getCargosFacturadoMes en las tarjetas del
 // mes actual y del mes que viene.
 export async function getCargosProyectadosMes(mes: Date): Promise<CargoFacturadoMes[]> {
+    return (await getCargosProyectadosMeses([mes]))[0];
+}
+
+// Lo mismo para varios meses con una sola consulta (los servicios son los
+// mismos, sólo cambia el mes que se proyecta). Una lista por mes, en orden.
+export async function getCargosProyectadosMeses(meses: Date[]): Promise<CargoFacturadoMes[][]> {
     const { rows } = await pool.query(
         `SELECT s.id, s.tipo, s.nombre_personalizado, s.proximo_vencimiento, s.precio, s.moneda,
             s.frecuencia, s.vence_fin_de_mes, s.fecha_inicio, s.fecha_fin::text AS fecha_fin,
@@ -156,6 +162,11 @@ export async function getCargosProyectadosMes(mes: Date): Promise<CargoFacturado
      ORDER BY c.nombre`
     );
 
+    return meses.map((mes) => proyectarMes(rows, mes));
+}
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- filas crudas de la consulta de arriba
+function proyectarMes(rows: any[], mes: Date): CargoFacturadoMes[] {
     const proyectados: CargoFacturadoMes[] = [];
 
     for (const r of rows) {
@@ -308,6 +319,7 @@ export async function getProximosVencimientosGastos(): Promise<ProximoVencimient
      WHERE estado = 'ACTIVO'
        AND proximo_vencimiento IS NOT NULL
        AND proximo_vencimiento <= CURRENT_DATE + INTERVAL '15 days'
+       AND (fecha_fin IS NULL OR (proximo_vencimiento AT TIME ZONE 'UTC')::date <= fecha_fin)
      ORDER BY proximo_vencimiento ASC
      LIMIT 8`
     );

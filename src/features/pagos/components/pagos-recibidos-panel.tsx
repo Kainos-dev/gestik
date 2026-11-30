@@ -7,7 +7,7 @@ import { PagosTable, PagosAnuladosTable } from './pagos-table';
 import { NuevoPagoDialog } from './nuevo-pago-dialog';
 import { Cliente } from '@/features/clients/types';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
-import { Button } from '@/components/ui/button';
+import { BarraHerramientas, BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 type Vista = 'VIGENTES' | 'ANULADOS';
@@ -57,48 +57,36 @@ export function PagosRecibidosPanel({
 
     return (
         <div className="space-y-3">
-            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div role="group" aria-label="Vista de ingresos" className="inline-flex w-full rounded-md border p-0.5 sm:w-auto">
-                    {VISTAS.map((v) => (
-                        <Button
-                            key={v.value}
-                            type="button"
-                            size="sm"
-                            variant={vista === v.value ? 'default' : 'ghost'}
-                            aria-pressed={vista === v.value}
-                            className="flex-1 sm:flex-none"
-                            onClick={() => setVista(v.value)}
-                        >
-                            {v.label}
-                            <span className="text-xs opacity-70">{v.cantidad}</span>
-                        </Button>
-                    ))}
-                </div>
-
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                    <Select value={cliente} onValueChange={(value) => setCliente(value ?? TODOS_LOS_CLIENTES)}>
-                        <SelectTrigger aria-label="Filtrar por cliente" className="w-full sm:w-56">
-                            <SelectValue>{(value: string | null) => etiquetaCliente(value)}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent>
-                            <SelectItem value={TODOS_LOS_CLIENTES}>Todos los clientes</SelectItem>
-                            {clientesConCobros.map((c) => (
-                                <SelectItem key={c.id} value={c.id}>
-                                    <span className="flex items-center gap-2">
-                                        <ClienteColorDot color={c.color} nombre={c.nombre} />
-                                        {c.nombre}
-                                    </span>
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
+            <BarraHerramientas
+                filtros={
+                    <>
+                        <BotoneraVistas etiqueta="Vista de ingresos" vistas={VISTAS} actual={vista} onChange={setVista} />
+                        <Select value={cliente} onValueChange={(value) => setCliente(value ?? TODOS_LOS_CLIENTES)}>
+                            <SelectTrigger aria-label="Filtrar por cliente" className="w-full sm:w-56">
+                                <SelectValue>{(value: string | null) => etiquetaCliente(value)}</SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value={TODOS_LOS_CLIENTES}>Todos los clientes</SelectItem>
+                                {clientesConCobros.map((c) => (
+                                    <SelectItem key={c.id} value={c.id}>
+                                        <span className="flex items-center gap-2">
+                                            <ClienteColorDot color={c.color} nombre={c.nombre} />
+                                            {c.nombre}
+                                        </span>
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    </>
+                }
+                acciones={
                     <NuevoPagoDialog
                         clientes={clientes}
                         // Con un cliente elegido, el ingreso nuevo arranca con ese cliente (se puede cambiar).
                         clienteIdInicial={cliente === TODOS_LOS_CLIENTES ? undefined : cliente}
                     />
-                </div>
-            </div>
+                }
+            />
 
             {vista === 'VIGENTES' ? (
                 <PagosTable pagos={pagosVisibles} clientes={clientes} />

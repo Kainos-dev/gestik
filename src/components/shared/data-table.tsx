@@ -20,8 +20,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { BarraHerramientas } from "@/components/shared/barra-herramientas";
 
 interface DataTableProps<TData, TValue> {
   columns: ColumnDef<TData, TValue>[];
@@ -32,9 +32,7 @@ interface DataTableProps<TData, TValue> {
   buscador?: boolean;
   // Botones en el mismo renglón que el buscador, a la derecha (ej. "+ Registrar gasto").
   acciones?: ReactNode;
-  // true = el buscador ocupa todo el ancho libre del renglón
-  buscadorAncho?: boolean;
-  // Filtros en el mismo renglón, entre el buscador y las acciones
+  // Filtros en el mismo renglón, pegados a la derecha del buscador
   filtros?: ReactNode;
   // Búsqueda controlada desde afuera (el input vive en otro lado, ej. Deudas):
   // filtra igual que el buscador propio, que en ese caso no se muestra.
@@ -52,7 +50,6 @@ export function DataTable<TData, TValue>({
   searchColumn,
   buscador = true,
   acciones,
-  buscadorAncho = false,
   filtros,
   busqueda,
 }: DataTableProps<TData, TValue>) {
@@ -73,24 +70,16 @@ export function DataTable<TData, TValue>({
 
   return (
     <div className="space-y-3">
-      {((buscador && busqueda === undefined) || acciones) && (
-        // Buscador a la izquierda y acciones a la derecha en un mismo renglón;
-        // en pantallas chicas se apilan.
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          {buscador && busqueda === undefined ? (
-            <Input
-              placeholder={searchPlaceholder}
-              value={globalFilter}
-              onChange={(e) => setGlobalFilter(e.target.value)}
-              aria-label={searchPlaceholder}
-              className={buscadorAncho ? "sm:min-w-0 sm:flex-1" : "sm:max-w-sm"}
-            />
-          ) : (
-            <span />
-          )}
-          {filtros}
-          {acciones && <div className="flex flex-wrap justify-end gap-2">{acciones}</div>}
-        </div>
+      {((buscador && busqueda === undefined) || filtros || acciones) && (
+        <BarraHerramientas
+          buscador={
+            buscador && busqueda === undefined
+              ? { placeholder: searchPlaceholder, value: globalFilter, onChange: setGlobalFilter }
+              : undefined
+          }
+          filtros={filtros}
+          acciones={acciones}
+        />
       )}
 
       <div className="rounded-md border">

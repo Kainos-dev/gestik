@@ -18,7 +18,7 @@ export function NuevoGastoFijoDialog() {
     return (
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger render={<Button>+ Nuevo gasto fijo</Button>} />
-            <DialogContent>
+            <DialogContent className="max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>Nuevo Gasto Fijo</DialogTitle>
                 </DialogHeader>

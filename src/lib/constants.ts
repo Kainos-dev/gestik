@@ -99,7 +99,7 @@ export const CATEGORIA_GASTO_LABELS: Record<string, string> = {
   MARKETING: 'Marketing',
   IMPUESTOS: 'Impuestos',
   OFICINA: 'Oficina',
-  OTRO: 'Otro',
+  OTRO: 'Otros',
 };
 export const ORIGEN_FONDOS_LABELS: Record<string, string> = {
   CUENTA: 'Mercado Pago',

@@ -1,24 +1,7 @@
 // src/features/gastos/services.ts
-import { EstadoGastoFijo, EstadoPagoGastoFijo, FrecuenciaGasto, GastoFijo } from './types';
+import { EstadoGastoFijo, EstadoPagoGastoFijo, GastoFijo } from './types';
+import { quedanPagosDesde } from './calendario';
 import { MONEDAS, Moneda } from '@/lib/moneda';
-
-/**
- * Calcula el próximo vencimiento de un gasto fijo a partir de una fecha base
- * y su frecuencia. A diferencia de los servicios, un gasto fijo siempre es
- * recurrente (no existe la frecuencia "único"), así que siempre devuelve fecha.
- *
- * MENSUAL: mismo día del mes siguiente (ej. vence el 5, próximo el 5 del mes
- * que viene). MENSUAL_30_DIAS: 30 días exactos desde la fecha base, para
- * planes que facturan por ciclo fijo en vez de por calendario (ej. Adobe) —
- * con MENSUAL ese tipo de plan puede desalinearse un par de días por mes.
- */
-export function calcularProximoVencimiento(fechaBase: Date, frecuencia: FrecuenciaGasto): Date {
-    const proximo = new Date(fechaBase);
-    if (frecuencia === 'MENSUAL') proximo.setMonth(proximo.getMonth() + 1);
-    if (frecuencia === 'MENSUAL_30_DIAS') proximo.setDate(proximo.getDate() + 30);
-    if (frecuencia === 'ANUAL') proximo.setFullYear(proximo.getFullYear() + 1);
-    return proximo;
-}
 
 /**
  * Estado de pago calculado (no persistido) a partir de "proximoVencimiento":
@@ -105,7 +88,8 @@ export function equivalenteEnPesos(monto: number, moneda: Moneda, pesosPorDolar:
 
 /**
  * Gastos fijos que corresponden al mes de "mes" (en UTC): ACTIVOS y que ya
- * empezaron antes de que termine ese mes. Los USD se pasan a pesos con
+ * empezaron antes de que termine ese mes y, si tienen fecha de finalización,
+ * con algún pago desde ese mes hasta ella (ver quedanPagosDesde). Los USD se pasan a pesos con
  * "pesosPorDolar" (el dólar cripto venta, costo aproximado de comprarlos en ARQ —
  * ver src/lib/cotizacion-cripto.ts): es un ESTIMADO que se recalcula con
  * cada cotización nueva, sin tocar el monto original en USD ni los gastos ya
@@ -116,9 +100,13 @@ export function calcularGastosFijosDelMes(
     mes: Date,
     pesosPorDolar: number | null
 ): GastosFijosDelMes {
+    const inicioMes = new Date(Date.UTC(mes.getUTCFullYear(), mes.getUTCMonth(), 1));
     const inicioMesSiguiente = Date.UTC(mes.getUTCFullYear(), mes.getUTCMonth() + 1, 1);
     const vigentes = gastosFijos.filter(
-        (g) => g.estado === 'ACTIVO' && new Date(g.fechaInicio).getTime() < inicioMesSiguiente
+        (g) =>
+            g.estado === 'ACTIVO' &&
+            new Date(g.fechaInicio).getTime() < inicioMesSiguiente &&
+            quedanPagosDesde(g, inicioMes)
     );
     const enPesos = (g: GastoFijo): GastoFijoEnPesos => ({ gastoFijo: g, montoArs: equivalenteEnPesos(g.monto, g.moneda, pesosPorDolar) });
 

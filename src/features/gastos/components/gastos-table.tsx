@@ -1,11 +1,11 @@
 // src/features/gastos/components/gastos-table.tsx
 'use client';
 
+import { useState, type ReactNode } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import type { Gasto, GastoAnulado } from '../types';
-import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { EstadoGastoDialog } from './estado-gasto-dialog';
-import type { ReactNode } from 'react';
+import { BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { DataTable } from '@/components/shared/data-table';
 import { EditarGastoDialog } from './edit-gasto-dialog';
 import { CATEGORIA_GASTO_LABELS, ORIGEN_FONDOS_LABELS } from '@/lib/constants';
@@ -69,18 +69,36 @@ export function GastosTable({ gastos, anulados, acciones }: {
     anulados: GastoAnulado[];
     acciones?: ReactNode;
 }) {
-    return (
-        <Tabs defaultValue="vigentes" className="gap-4">
-            <TabsList>
-                <TabsTrigger value="vigentes">Vigentes</TabsTrigger>
-                <TabsTrigger value="anulados">Anulados</TabsTrigger>
-            </TabsList>
-            <TabsContent value="vigentes">
-                <DataTable columns={vigentes} data={gastos} searchPlaceholder="Buscar gasto..." acciones={acciones} />
-            </TabsContent>
-            <TabsContent value="anulados">
-                <DataTable columns={archivados} data={anulados} searchPlaceholder="Buscar gasto anulado..." />
-            </TabsContent>
-        </Tabs>
+    const [vista, setVista] = useState<'VIGENTES' | 'ANULADOS'>('VIGENTES');
+    const filtros = (
+        <BotoneraVistas
+            etiqueta="Vista de gastos"
+            vistas={[
+                { value: 'VIGENTES', label: 'Vigentes', cantidad: gastos.length },
+                { value: 'ANULADOS', label: 'Anulados', cantidad: anulados.length },
+            ]}
+            actual={vista}
+            onChange={setVista}
+        />
+    );
+
+    // La key separa las dos tablas: cada vista arranca con su propia búsqueda.
+    return vista === 'VIGENTES' ? (
+        <DataTable
+            key="vigentes"
+            columns={vigentes}
+            data={gastos}
+            searchPlaceholder="Buscar gasto..."
+            filtros={filtros}
+            acciones={acciones}
+        />
+    ) : (
+        <DataTable
+            key="anulados"
+            columns={archivados}
+            data={anulados}
+            searchPlaceholder="Buscar gasto anulado..."
+            filtros={filtros}
+        />
     );
 }

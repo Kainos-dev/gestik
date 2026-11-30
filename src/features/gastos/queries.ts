@@ -3,15 +3,16 @@ import { pool } from '@/lib/db';
 import { GastoFijo, mapGastoFijo, Gasto, GastoAnulado, mapGasto } from './types';
 import { MONEDAS, Moneda } from '@/lib/moneda';
 
+// fecha_fin (date) va como texto y después de *, para pisar la versión Date.
 export async function getGastosFijos(): Promise<GastoFijo[]> {
     const { rows } = await pool.query(
-        `SELECT * FROM gastos_fijos ORDER BY proximo_vencimiento ASC NULLS LAST`
+        `SELECT *, fecha_fin::text AS fecha_fin FROM gastos_fijos ORDER BY proximo_vencimiento ASC NULLS LAST`
     );
     return rows.map(mapGastoFijo);
 }
 
 export async function getGastoFijoById(id: string): Promise<GastoFijo | null> {
-    const { rows } = await pool.query(`SELECT * FROM gastos_fijos WHERE id = $1`, [id]);
+    const { rows } = await pool.query(`SELECT *, fecha_fin::text AS fecha_fin FROM gastos_fijos WHERE id = $1`, [id]);
     return rows[0] ? mapGastoFijo(rows[0]) : null;
 }
 

@@ -30,11 +30,25 @@ export interface GastoFijo {
     origenFondos: OrigenFondos;
     fechaInicio: Date;
     proximoVencimiento: Date | null;
+    fechaFin: string | null; // "YYYY-MM-DD", último día (inclusive); null = sin finalización
     estado: EstadoGastoFijo;
     notas: string | null;
     createdAt: Date;
     updatedAt: Date;
 }
+
+// Gasto ya registrado con fecha posterior a la finalización elegida
+export interface GastoPosterior {
+    id: string;
+    fecha: string; // "YYYY-MM-DD"
+    monto: number;
+    moneda: Moneda;
+}
+
+export type ResultadoGastoFijo =
+    | { ok: true }
+    // gastosPosteriores: hay que confirmar, y se conservan igual.
+    | { ok: false; error: string; gastosPosteriores?: GastoPosterior[] };
 
 export function mapGastoFijo(row: {
     id: GastoFijo['id'];
@@ -46,6 +60,7 @@ export function mapGastoFijo(row: {
     origen_fondos: GastoFijo['origenFondos'];
     fecha_inicio: GastoFijo['fechaInicio'];
     proximo_vencimiento: GastoFijo['proximoVencimiento'];
+    fecha_fin: GastoFijo['fechaFin'];
     estado: GastoFijo['estado'];
     notas: GastoFijo['notas'];
     created_at: GastoFijo['createdAt'];
@@ -61,6 +76,7 @@ export function mapGastoFijo(row: {
         origenFondos: row.origen_fondos,
         fechaInicio: row.fecha_inicio,
         proximoVencimiento: row.proximo_vencimiento,
+        fechaFin: row.fecha_fin,
         estado: row.estado,
         notas: row.notas,
         createdAt: row.created_at,

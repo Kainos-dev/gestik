@@ -8,7 +8,7 @@ import { calcularEstadoRenovacion } from '../services';
 import { RenovarServicioDialog } from './renovar-servicio-dialog';
 import { EditarServicioDialog } from './edit-service-dialog';
 import { NuevoServicioDialog } from './new-service-dialog';
-import { Button } from '@/components/ui/button';
+import { BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
@@ -112,26 +112,13 @@ export function ServiciosTable({ servicios, clientes }: { servicios: Servicio[];
       columns={construirColumnas(clientes)}
       data={servicios.filter((s) => perteneceAVista(s, vista))}
       searchPlaceholder="Buscar Servicio o Cliente"
-      buscadorAncho
       filtros={
-        <div role="group" aria-label="Vista de servicios" className="inline-flex w-full rounded-md border p-0.5 sm:w-auto">
-          {VISTAS.map((v) => (
-            <Button
-              key={v.value}
-              type="button"
-              size="sm"
-              variant={vista === v.value ? 'default' : 'ghost'}
-              aria-pressed={vista === v.value}
-              className="flex-1 sm:flex-none"
-              onClick={() => setVista(v.value)}
-            >
-              {v.label}
-              <span className="text-xs opacity-70">
-                {servicios.filter((s) => perteneceAVista(s, v.value)).length}
-              </span>
-            </Button>
-          ))}
-        </div>
+        <BotoneraVistas
+          etiqueta="Vista de servicios"
+          vistas={VISTAS.map((v) => ({ ...v, cantidad: servicios.filter((s) => perteneceAVista(s, v.value)).length }))}
+          actual={vista}
+          onChange={setVista}
+        />
       }
       acciones={<NuevoServicioDialog clientes={clientes} />}
     />
