@@ -1,24 +1,23 @@
 import Link from 'next/link';
 import { getClientes } from '@/features/clients/queries';
 import { ClientesTable } from '@/features/clients/components/clientes-table';
-import { NuevoClienteDialog } from '@/features/clients/components/new-client-dialog';
 import { getServicios } from '@/features/services/queries';
 import { ServiciosTable } from '@/features/services/components/services-table';
-import { NuevoServicioDialog } from '@/features/services/components/new-service-dialog';
 import { cn } from '@/lib/utils';
 
 const pestanas = [
-    { id: 'clientes', titulo: 'Clientes', href: '/clientes-y-servicios' },
-    { id: 'servicios', titulo: 'Servicios', href: '/clientes-y-servicios?tab=servicios' },
+    { id: 'servicios', titulo: 'Servicios', href: '/clientes-y-servicios' },
+    { id: 'clientes', titulo: 'Clientes', href: '/clientes-y-servicios?tab=clientes' },
 ] as const;
 
-export default async function ClientesYServiciosPage({
+// La ruta sigue siendo /clientes-y-servicios para no romper enlaces guardados.
+export default async function ServiciosYClientesPage({
     searchParams,
 }: {
     searchParams: Promise<{ tab?: string }>;
 }) {
     const { tab } = await searchParams;
-    const mostrarServicios = tab === 'servicios';
+    const mostrarServicios = tab !== 'clientes';
     const actual = mostrarServicios ? 'servicios' : 'clientes';
     const [clientes, servicios] = await Promise.all([
         getClientes(),
@@ -27,8 +26,8 @@ export default async function ClientesYServiciosPage({
 
     return (
         <div className="space-y-4">
-            <h1 className="text-2xl font-semibold">Clientes y Servicios</h1>
-            <nav aria-label="Clientes y Servicios" className="inline-flex gap-1 rounded-lg bg-muted p-1">
+            <h1 className="text-2xl font-semibold">Servicios y Clientes</h1>
+            <nav aria-label="Servicios y Clientes" className="inline-flex gap-1 rounded-lg bg-muted p-1">
                 {pestanas.map(({ id, titulo, href }) => (
                     <Link key={id} href={href} aria-current={id === actual ? 'page' : undefined}
                         className={cn('rounded-md px-3 py-1 text-sm font-medium',
@@ -38,15 +37,9 @@ export default async function ClientesYServiciosPage({
                 ))}
             </nav>
             {servicios ? (
-                <>
-                    <div className="flex justify-end"><NuevoServicioDialog clientes={clientes} /></div>
-                    <ServiciosTable key="servicios" servicios={servicios} clientes={clientes} />
-                </>
+                <ServiciosTable key="servicios" servicios={servicios} clientes={clientes} />
             ) : (
-                <>
-                    <div className="flex justify-end"><NuevoClienteDialog /></div>
-                    <ClientesTable key="clientes" clientes={clientes} />
-                </>
+                <ClientesTable key="clientes" clientes={clientes} />
             )}
         </div>
     );

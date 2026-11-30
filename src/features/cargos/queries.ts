@@ -34,6 +34,11 @@ export async function getCargos(): Promise<Cargo[]> {
        cl.color AS cliente_color,
        s.tipo AS servicio_tipo,
        s.nombre_personalizado AS servicio_nombre_personalizado,
+       s.estado AS servicio_estado,
+       s.fecha_fin::text AS servicio_fecha_fin,
+       ROW_NUMBER() OVER (
+         PARTITION BY a.servicio_id ORDER BY a.periodo DESC, a.created_at DESC, a.id DESC
+       ) = 1 AS es_ultimo,
        LEAST(a.monto, GREATEST(0, a.total_pagado_servicio - (a.acumulado_hasta_este - a.monto))) AS monto_cubierto
      FROM acumulado a
      JOIN clientes cl ON cl.id = a.cliente_id

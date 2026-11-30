@@ -3,7 +3,7 @@
 
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 
@@ -16,9 +16,11 @@ import {
   ESTADOS_SERVICIO,
 } from "../schema";
 import { crearServicio, editarServicio } from "../actions";
-import { Servicio } from "../types";
+import { CargoPosterior, Servicio } from "../types";
+import { fechasDeCobro, hoyEnArgentina, primerCobro, proximoVencimientoAlEditar, seReactiva } from "../calendario";
 import { Cliente } from "@/features/clients/types";
-import { MONEDAS } from "@/lib/moneda";
+import { MONEDAS, formatCurrency } from "@/lib/moneda";
+import { dateToSqlDateString, formatDate } from "@/lib/utils";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -72,7 +74,10 @@ export function ServicioForm({
       precio: servicio?.precio ?? 0,
       moneda: servicio?.moneda ?? "ARS",
       frecuencia: servicio?.frecuencia ?? "MENSUAL",
-      fechaInicio: servicio?.fechaInicio ?? new Date(),
+      // Medianoche UTC del día de hoy en Argentina: con new Date(), cargar un
+      // servicio después de las 21 hs lo dejaba con fecha de mañana.
+      fechaInicio: servicio?.fechaInicio ?? new Date(`${hoyEnArgentina()}T00:00:00Z`),
+      fechaFin: servicio?.fechaFin ?? null,
       venceFinDeMes: servicio?.venceFinDeMes ?? false,
       estado: servicio?.estado,
     },
@@ -80,17 +85,61 @@ export function ServicioForm({
 
   const tipoSeleccionado = watch("tipo");
   const frecuenciaSeleccionada = watch("frecuencia");
+  const fechaInicio = watch("fechaInicio") as Date;
+  const fechaFin = watch("fechaFin") ?? null;
+
+  // Cargos ya generados después de la fecha elegida: se guarda para qué fecha
+  // se avisó, así que elegir otra vuelve a pedir la confirmación.
+  const [conflicto, setConflicto] = useState<{ fechaFin: string | null; cargos: CargoPosterior[] } | null>(null);
+  const conflictoVigente = conflicto && conflicto.fechaFin === fechaFin ? conflicto.cargos : null;
+
+  const estadoElegido = watch("estado");
+  const reactiva = Boolean(servicio && seReactiva(servicio, { estado: estadoElegido ?? servicio.estado, fechaFin }));
+
+  // Mismo calendario que usa el servidor para renovar y proyectar, con lo que
+  // está cargado en el formulario en este momento.
+  const regla = {
+    fechaInicio,
+    frecuencia: frecuenciaSeleccionada,
+    venceFinDeMes: watch("venceFinDeMes") ?? false,
+  };
+  const fechasCobro = fechasDeCobro(
+    {
+      ...regla,
+      proximoVencimiento: servicio ? proximoVencimientoAlEditar(servicio, regla) : primerCobro(regla),
+      ultimoVencimiento: servicio?.ultimoVencimiento ?? null,
+      fechaFin: null,
+      cobrarDesde: reactiva ? hoyEnArgentina() : (servicio?.cobrarDesde ?? null),
+    },
+    servicio?.vencimientosConCargo,
+  );
+  const ultimoIncluido = fechaFin ? fechasCobro.findLast((f) => f <= fechaFin) : undefined;
+  const primerExcluido = fechaFin ? fechasCobro.find((f) => f > fechaFin) : undefined;
 
   function onSubmit(data: ServicioInput) {
     startTransition(async () => {
       try {
-        if (esEdicion && servicio) {
-          await editarServicio(servicio.id, data);
-          toast.success("Servicio actualizado");
-        } else {
-          await crearServicio(data);
-          toast.success("Servicio creado");
+        const resultado =
+          esEdicion && servicio
+            ? await editarServicio(servicio.id, data, Boolean(conflictoVigente))
+            : await crearServicio(data);
+        if (!resultado.ok) {
+          if (resultado.cargosPosteriores) {
+            setConflicto({ fechaFin: data.fechaFin, cargos: resultado.cargosPosteriores });
+          } else {
+            toast.error(resultado.error);
+          }
+          return;
         }
+        toast.success(
+          esEdicion ? "Servicio actualizado" : "Servicio creado",
+          resultado.cargosConservados
+            ? {
+                description: `Se conservan ${resultado.cargosConservados} cargo(s) impago(s) por vencer. Si alguno no corresponde, quitalo en Ingresos → Cargos.`,
+                duration: 10000,
+              }
+            : undefined,
+        );
         router.refresh();
         onSuccess?.();
       } catch (error) {
@@ -159,8 +208,7 @@ export function ServicioForm({
                 <SelectTrigger id="tipo">
                   {/* Render-prop: sin esto, el valor "cerrado" muestra el
                       código crudo del enum (ej. "DESARROLLO_WEB") en vez de
-                      la etiqueta — mismo bug ya encontrado y arreglado en
-                      Modalidad de pago (clients/components/client-form.tsx). */}
+                      la etiqueta. */}
                   <SelectValue>{(value: string) => TIPO_SERVICIO_LABELS[value] ?? value}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
@@ -293,6 +341,57 @@ export function ServicioForm({
         </div>
       </div>
 
+      <div className="space-y-1.5">
+        <Label htmlFor="fechaFin">Fecha de finalización (opcional)</Label>
+        <Controller
+          name="fechaFin"
+          control={control}
+          render={({ field }) => (
+            <DatePicker
+              id="fechaFin"
+              value={field.value ? new Date(`${field.value}T00:00:00Z`) : undefined}
+              onChange={(fecha) => field.onChange(dateToSqlDateString(fecha))}
+              onClear={() => field.onChange(null)}
+              placeholder="Sin finalización programada"
+              marcados={fechasCobro}
+              leyendaMarcados="Día de cobro"
+              desde={fechaInicio}
+              mesInicial={servicio?.proximoCobro ?? fechaInicio}
+            />
+          )}
+        />
+        <p className="text-xs text-muted-foreground">
+          La fecha de finalización indica hasta cuándo se presta el servicio. Se incluirá el último cobro
+          programado que ocurra hasta esa fecha, inclusive.
+        </p>
+        {fechaFin && (
+          <p className="text-xs">
+            {ultimoIncluido ? `Último cobro incluido: ${formatDate(ultimoIncluido)}.` : "No se incluye ningún cobro."}
+            {primerExcluido && ` El del ${formatDate(primerExcluido)} queda afuera.`}
+          </p>
+        )}
+        {errors.fechaFin && (
+          <p className="text-sm text-red-600">{errors.fechaFin.message}</p>
+        )}
+      </div>
+
+      {conflictoVigente && (
+        <div role="alert" className="space-y-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+          <p className="font-medium">Hay cargos ya generados después de esa fecha:</p>
+          <ul className="list-disc pl-5">
+            {conflictoVigente.map((cargo) => (
+              <li key={cargo.id}>
+                {formatDate(cargo.vencimiento)}: {formatCurrency(cargo.monto, cargo.moneda)}
+              </li>
+            ))}
+          </ul>
+          <p>
+            No se borran: si guardás igual, esos cargos se conservan y siguen contando en Balance Mensual e
+            Ingresos. Sólo se deja de generar nuevos.
+          </p>
+        </div>
+      )}
+
       {esEdicion && (
         <div className="space-y-1.5">
           <Label htmlFor="estado">Estado</Label>
@@ -319,10 +418,19 @@ export function ServicioForm({
         </div>
       )}
 
+      {reactiva && (
+        <p className="text-xs text-muted-foreground">
+          Al reactivarlo no se cobran los períodos en los que no estuvo activo: sólo los cobros programados
+          desde hoy.
+        </p>
+      )}
+
       <Button type="submit" disabled={isPending} className="w-full">
         {isPending
           ? "Guardando..."
-          : esEdicion
+          : conflictoVigente
+            ? "Guardar y conservar esos cargos"
+            : esEdicion
             ? "Guardar cambios"
             : "Crear servicio"}
       </Button>

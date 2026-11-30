@@ -14,9 +14,11 @@ export async function crearCliente(data: ClienteInput) {
     const { rows } = await pool.query(`SELECT COUNT(*) AS total FROM clientes`);
     const color = pickClientColor(Number(rows[0].total));
 
+    // clientes.modalidad_pago queda sólo por compatibilidad (toma su default y
+    // nada la lee): todos los servicios se cobran igual, ver services/calendario.ts.
     await pool.query(
-        `INSERT INTO clientes (nombre, empresa, email, whatsapp, observaciones, color, modalidad_pago)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        `INSERT INTO clientes (nombre, empresa, email, whatsapp, observaciones, color)
+     VALUES ($1, $2, $3, $4, $5, $6)`,
         [
             parsed.nombre,
             parsed.empresa ?? null,
@@ -24,7 +26,6 @@ export async function crearCliente(data: ClienteInput) {
             parsed.whatsapp ?? null,
             parsed.observaciones ?? null,
             color,
-            parsed.modalidadPago,
         ]
     );
 
@@ -43,9 +44,8 @@ export async function editarCliente(id: string, data: ClienteUpdateInput) {
          observaciones = COALESCE($5, observaciones),
          estado = COALESCE($6, estado),
          color = COALESCE($7, color),
-         modalidad_pago = COALESCE($8, modalidad_pago),
          updated_at = now()
-     WHERE id = $9`,
+     WHERE id = $8`,
         [
             parsed.nombre,
             parsed.empresa,
@@ -54,7 +54,6 @@ export async function editarCliente(id: string, data: ClienteUpdateInput) {
             parsed.observaciones,
             parsed.estado,
             parsed.color,
-            parsed.modalidadPago,
             id,
         ]
     );

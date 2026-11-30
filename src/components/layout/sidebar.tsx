@@ -9,7 +9,7 @@ import { useMobileNav } from './mobile-nav-context';
 
 const NAV_ITEMS = [
     { href: '/dashboard', label: 'Balance Mensual', icon: LayoutDashboard },
-    { href: '/clientes-y-servicios', label: 'Clientes y Servicios', icon: Users },
+    { href: '/clientes-y-servicios', label: 'Servicios y Clientes', icon: Users },
     { href: '/pagos', label: 'Ingresos', icon: CreditCard },
     { href: '/gastos', label: 'Gastos', icon: Receipt },
     { href: '/gestion', label: 'Gestión General', icon: TrendingUp },

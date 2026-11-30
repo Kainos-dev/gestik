@@ -7,7 +7,7 @@ import { getTotalIngresosMes } from '@/features/finanzas/queries';
 import { MONEDAS, Moneda } from '@/lib/moneda';
 import { dateToSqlDateString } from '@/lib/utils';
 import { sqlCotizacionBlueVenta } from '@/lib/cotizacion-dolar';
-import { vencimientosProyectadosEnMes } from './proyeccion';
+import { cobrosProyectadosEnMes } from './proyeccion';
 
 // Cargos cuyo vencimiento cae en un mes: es lo que "ingresa" ese mes en
 // Balance Mensual y la base de su reparto. Cada cargo cuenta COMPLETO en el
@@ -137,27 +137,22 @@ export async function getCargosFacturadoMes(mes: Date = new Date()): Promise<Car
     });
 }
 
-// Cargos que van a vencer en "mes" pero todavía no se generaron. La
-// renovación recién crea el cargo de un período el día que arranca ese
-// período (cuando llega "proximo_vencimiento"), así que todos los períodos
-// desde proximo_vencimiento en adelante todavía no tienen cargo. Se recorren
-// esos períodos con las mismas reglas que usa la renovación
-// (calcularProximoVencimiento + calcularVencimientoCargo) y se proyectan los
-// que vencen en "mes". Ejemplos: un ANTICIPADO cuyo período arranca el 30/11
-// vence ese mismo día; un POSPAGO cuyo período arranca el 15/11 vence el
-// 15/12, y ese cargo no existe hasta el 15/11. Se suma a getCargosFacturadoMes
-// en las tarjetas del mes actual y del mes que viene.
+// Cobros de "mes" que todavía no tienen cargo: la renovación recién lo genera
+// el día del cobro. Usa el mismo calendario que la renovación (ver
+// services/calendario.ts). Se suma a getCargosFacturadoMes en las tarjetas del
+// mes actual y del mes que viene.
 export async function getCargosProyectadosMes(mes: Date): Promise<CargoFacturadoMes[]> {
     const { rows } = await pool.query(
         `SELECT s.id, s.tipo, s.nombre_personalizado, s.proximo_vencimiento, s.precio, s.moneda,
-            s.frecuencia, s.vence_fin_de_mes, c.modalidad_pago,
+            s.frecuencia, s.vence_fin_de_mes, s.fecha_inicio, s.fecha_fin::text AS fecha_fin,
+            s.cobrar_desde::text AS cobrar_desde,
+            (SELECT MAX(g.vencimiento) FROM cargos g WHERE g.servicio_id = s.id) AS ultimo_vencimiento,
             c.nombre AS cliente_nombre, c.color AS cliente_color,
             CASE WHEN s.moneda = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('CURRENT_DATE')} END AS tipo_cambio
      FROM servicios s
      JOIN clientes c ON c.id = s.cliente_id
      WHERE s.estado = 'ACTIVO'
        AND s.frecuencia != 'UNICO'
-       AND s.proximo_vencimiento IS NOT NULL
      ORDER BY c.nombre`
     );
 
@@ -166,18 +161,21 @@ export async function getCargosProyectadosMes(mes: Date): Promise<CargoFacturado
     for (const r of rows) {
         const monto = Number(r.precio);
         const tipoCambio = r.tipo_cambio !== null ? Number(r.tipo_cambio) : null;
-        const vencimientos = vencimientosProyectadosEnMes(
+        const cobros = cobrosProyectadosEnMes(
             {
-                proximoVencimiento: new Date(r.proximo_vencimiento),
+                fechaInicio: r.fecha_inicio,
+                proximoVencimiento: r.proximo_vencimiento,
+                ultimoVencimiento: r.ultimo_vencimiento,
+                fechaFin: r.fecha_fin,
+                cobrarDesde: r.cobrar_desde,
                 frecuencia: r.frecuencia,
                 venceFinDeMes: r.vence_fin_de_mes,
-                modalidadPago: r.modalidad_pago,
             },
             mes
         );
-        for (const { indice, vencimiento } of vencimientos) {
+        for (const vencimiento of cobros) {
             proyectados.push({
-                id: `proyectado-${r.id}-${indice}`,
+                id: `proyectado-${r.id}-${dateToSqlDateString(vencimiento)}`,
                 clienteNombre: r.cliente_nombre,
                 clienteColor: r.cliente_color,
                 servicioTipo: r.tipo,
@@ -275,6 +273,7 @@ export async function getProximosVencimientos(): Promise<ProximoVencimiento[]> {
      WHERE s.estado = 'ACTIVO'
        AND s.proximo_vencimiento IS NOT NULL
        AND s.proximo_vencimiento <= CURRENT_DATE + INTERVAL '15 days'
+       AND (s.fecha_fin IS NULL OR (s.proximo_vencimiento AT TIME ZONE 'UTC')::date <= s.fecha_fin)
      ORDER BY s.proximo_vencimiento ASC
      LIMIT 8`
     );

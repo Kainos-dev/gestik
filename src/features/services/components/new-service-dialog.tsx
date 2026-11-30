@@ -24,8 +24,8 @@ export function NuevoServicioDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger render={<Button>+ Nuevo servicio</Button>} />
-      <DialogContent>
+      <DialogTrigger render={<Button>+ Nuevo Servicio</Button>} />
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Nuevo Servicio</DialogTitle>
         </DialogHeader>

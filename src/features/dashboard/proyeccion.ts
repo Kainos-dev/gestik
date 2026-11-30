@@ -1,47 +1,31 @@
 // src/features/dashboard/proyeccion.ts
 // Proyección de cargos que todavía no existen (lógica pura, sin base de datos).
-import { calcularProximoVencimiento, calcularVencimientoCargo } from '@/features/services/services';
-import type { FrecuenciaServicio } from '@/features/services/types';
-import type { ModalidadPago } from '@/features/clients/types';
+import {
+    CalendarioServicio,
+    cobroIncluido,
+    proximoCobroSinCargo,
+    siguienteCobro,
+} from '@/features/services/calendario';
 
 export const MAX_PERIODOS_PROYECTADOS = 24;
 
-export interface ServicioProyectable {
-    proximoVencimiento: Date; // inicio del próximo período, que todavía no tiene cargo
-    frecuencia: FrecuenciaServicio;
-    venceFinDeMes: boolean;
-    modalidadPago: ModalidadPago;
-}
-
-export interface VencimientoProyectado {
-    indice: number; // cuántos períodos después de proximoVencimiento
-    periodo: Date;
-    vencimiento: Date;
-}
-
 /**
- * Vencimientos de los cargos de un servicio que todavía no se generaron y
- * que caen en el mes de "mes" (en UTC). Recorre los períodos desde
- * proximoVencimiento con las mismas reglas que la renovación
- * (calcularProximoVencimiento + calcularVencimientoCargo). Como arranca en
- * el primer período SIN cargo, nunca repite un cargo que ya existe, y no
- * depende de ningún pago: cobrar antes, tarde o parcial no cambia nada acá.
+ * Cobros de un servicio que todavía no tienen cargo y caen en el mes de "mes"
+ * (en UTC). Usa el mismo calendario que la renovación, así que proyecta
+ * exactamente lo que después se va a generar: arranca en el primer cobro sin
+ * cargo (nunca repite un mes que ya lo tiene), respeta la fecha de
+ * finalización y no depende de ningún pago.
  */
-export function vencimientosProyectadosEnMes(servicio: ServicioProyectable, mes: Date): VencimientoProyectado[] {
-    if (servicio.frecuencia === 'UNICO') return [];
+export function cobrosProyectadosEnMes(servicio: CalendarioServicio, mes: Date): Date[] {
     const inicioMes = Date.UTC(mes.getUTCFullYear(), mes.getUTCMonth(), 1);
     const inicioMesSiguiente = Date.UTC(mes.getUTCFullYear(), mes.getUTCMonth() + 1, 1);
-    const resultado: VencimientoProyectado[] = [];
+    const resultado: Date[] = [];
 
-    let periodo = new Date(servicio.proximoVencimiento);
-    for (let i = 0; i < MAX_PERIODOS_PROYECTADOS && periodo.getTime() < inicioMesSiguiente; i++) {
-        const siguiente = calcularProximoVencimiento(periodo, servicio.frecuencia, servicio.venceFinDeMes);
-        if (!siguiente) break;
-        const vencimiento = calcularVencimientoCargo(periodo, siguiente, servicio.modalidadPago);
-        if (vencimiento.getTime() >= inicioMes && vencimiento.getTime() < inicioMesSiguiente) {
-            resultado.push({ indice: i, periodo, vencimiento });
-        }
-        periodo = siguiente;
+    let cobro = proximoCobroSinCargo(servicio);
+    for (let i = 0; i < MAX_PERIODOS_PROYECTADOS && cobro; i++) {
+        if (cobro.getTime() >= inicioMesSiguiente || !cobroIncluido(cobro, servicio.fechaFin)) break;
+        if (cobro.getTime() >= inicioMes) resultado.push(cobro);
+        cobro = siguienteCobro(cobro, servicio);
     }
     return resultado;
 }

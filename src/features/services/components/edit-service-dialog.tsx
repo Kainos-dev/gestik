@@ -33,7 +33,7 @@ export function EditarServicioDialog({
           </Button>
         }
       />
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Editar Servicio</DialogTitle>
         </DialogHeader>

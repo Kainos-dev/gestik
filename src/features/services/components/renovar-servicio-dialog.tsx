@@ -12,6 +12,7 @@ import { parsearImporte } from '@/lib/importe';
 import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { TIPO_SERVICIO_LABELS } from '@/lib/constants';
+import { formatDate } from '@/lib/utils';
 
 function nombreServicio(servicio: Servicio) {
     return servicio.tipo === 'OTRO' ? servicio.nombrePersonalizado ?? 'Otro' : TIPO_SERVICIO_LABELS[servicio.tipo];
@@ -22,8 +23,8 @@ export function RenovarServicioDialog({ servicio }: { servicio: Servicio }) {
     const [precio, setPrecio] = useState(String(servicio.precio));
     const [isPending, startTransition] = useTransition();
 
-    // Un servicio único no vence, y uno pausado/finalizado no se renueva
-    if (servicio.frecuencia === 'UNICO' || servicio.estado !== 'ACTIVO') return null;
+    // Sin próximo cobro (único, o termina antes) o pausado/finalizado: no se renueva
+    if (!servicio.proximoCobro || servicio.estadoEfectivo !== 'ACTIVO') return null;
 
     function handleOpenChange(next: boolean) {
         if (next) setPrecio(String(servicio.precio)); // resetea al precio actual cada vez que se abre
@@ -40,7 +41,11 @@ export function RenovarServicioDialog({ servicio }: { servicio: Servicio }) {
 
         startTransition(async () => {
             try {
-                await renovarServicio(servicio.id, nuevoPrecio);
+                const resultado = await renovarServicio(servicio.id, nuevoPrecio);
+                if (!resultado.ok) {
+                    toast.error(resultado.error);
+                    return;
+                }
                 toast.success('Servicio renovado, cargo generado');
                 setOpen(false);
             } catch (error) {
@@ -59,8 +64,8 @@ export function RenovarServicioDialog({ servicio }: { servicio: Servicio }) {
                 </DialogHeader>
                 <div className="space-y-4">
                     <p className="text-sm text-muted-foreground">
-                        Cliente: {servicio.clienteNombre}. Se va a generar un nuevo cargo y el próximo vencimiento va a
-                        avanzar al siguiente período.
+                        Cliente: {servicio.clienteNombre}. Se va a generar el cargo del {formatDate(servicio.proximoCobro)} y la
+                        próxima renovación va a avanzar al siguiente período.
                     </p>
 
                     <div className="space-y-1.5">

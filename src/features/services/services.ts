@@ -9,6 +9,7 @@ export function calcularProximoVencimiento(
   fechaInicio: Date,
   frecuencia: FrecuenciaServicio,
   venceFinDeMes = false,
+  diaDeCobro?: number,
 ): Date | null {
   if (frecuencia === "UNICO") return null;
 
@@ -25,12 +26,19 @@ export function calcularProximoVencimiento(
     return ultimoDiaDelMes(año, mes);
   }
 
-  // Con los setters UTC, igual que se guardan las fechas: con los locales,
-  // en Argentina el 01/12 00:00 UTC es todavía 30/11 y sumarle un mes daba
-  // 31/12 en vez de 01/01 (en el servidor, que corre en UTC, da lo mismo).
+  // En UTC, igual que se guardan las fechas: con los getters locales, en
+  // Argentina el 01/12 00:00 UTC es todavía 30/11. Si el mes siguiente no
+  // tiene ese día se usa su último día (31/01 → 28/02, nunca 03/03), y con
+  // "diaDeCobro" (el de la fecha de inicio) después se vuelve a él (→ 31/03).
   const proximo = new Date(fechaInicio);
+  const dia = proximo.getUTCDate();
+  const esUltimoDia = dia === ultimoDiaDelMes(proximo.getUTCFullYear(), proximo.getUTCMonth()).getUTCDate();
+  const diaDeseado = esUltimoDia && diaDeCobro && diaDeCobro > dia ? diaDeCobro : dia;
+  proximo.setUTCDate(1);
   if (frecuencia === "MENSUAL") proximo.setUTCMonth(proximo.getUTCMonth() + 1);
   if (frecuencia === "ANUAL") proximo.setUTCFullYear(proximo.getUTCFullYear() + 1);
+  const tope = ultimoDiaDelMes(proximo.getUTCFullYear(), proximo.getUTCMonth()).getUTCDate();
+  proximo.setUTCDate(Math.min(diaDeseado, tope));
   return proximo;
 }
 
@@ -39,42 +47,6 @@ export function calcularProximoVencimiento(
 // día de este.
 export function ultimoDiaDelMes(año: number, mes: number): Date {
   return new Date(Date.UTC(año, mes + 1, 0));
-}
-
-/**
- * Recalcula el próximo vencimiento a partir de "hoy", útil para cuando
- * el vencimiento anterior ya pasó y hay que proyectar el siguiente ciclo
- * (lo vamos a reusar cuando armemos el registro de pagos).
- */
-export function proyectarSiguienteVencimiento(
-  vencimientoAnterior: Date,
-  frecuencia: FrecuenciaServicio,
-): Date | null {
-  return calcularProximoVencimiento(vencimientoAnterior, frecuencia);
-}
-
-// Modalidad de pago del cliente dueño del servicio — ver MODALIDADES_PAGO en
-// clients/schema.ts. Se repite acá como tipo local (en vez de importar de
-// clients/types) porque servicios no necesita conocer el resto de Cliente,
-// sólo este valor puntual para calcular el vencimiento del cargo.
-type ModalidadPagoCliente = 'ANTICIPADO' | 'POSPAGO';
-
-/**
- * Vencimiento del cargo de un período, según la modalidad de pago del
- * cliente: ANTICIPADO vence al arrancar el propio período (se cobra antes
- * de trabajar), POSPAGO vence al arrancar el próximo (se cobra al terminar
- * de trabajar el período actual) — éste último es el único comportamiento
- * que existía antes de que se distinguiera por cliente. Si no hay próximo
- * período (servicio UNICO), siempre vence en el propio período sin importar
- * la modalidad — no hay "trabajo por adelantado" que cobrar antes.
- */
-export function calcularVencimientoCargo(
-  periodoInicio: Date,
-  proximoPeriodo: Date | null,
-  modalidadPago: ModalidadPagoCliente,
-): Date {
-  if (!proximoPeriodo) return periodoInicio;
-  return modalidadPago === 'ANTICIPADO' ? periodoInicio : proximoPeriodo;
 }
 
 /**

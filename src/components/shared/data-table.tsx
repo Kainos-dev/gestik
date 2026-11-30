@@ -32,6 +32,10 @@ interface DataTableProps<TData, TValue> {
   buscador?: boolean;
   // Botones en el mismo renglón que el buscador, a la derecha (ej. "+ Registrar gasto").
   acciones?: ReactNode;
+  // true = el buscador ocupa todo el ancho libre del renglón
+  buscadorAncho?: boolean;
+  // Filtros en el mismo renglón, entre el buscador y las acciones
+  filtros?: ReactNode;
   // Búsqueda controlada desde afuera (el input vive en otro lado, ej. Deudas):
   // filtra igual que el buscador propio, que en ese caso no se muestra.
   busqueda?: string;
@@ -48,6 +52,8 @@ export function DataTable<TData, TValue>({
   searchColumn,
   buscador = true,
   acciones,
+  buscadorAncho = false,
+  filtros,
   busqueda,
 }: DataTableProps<TData, TValue>) {
   const [sorting, setSorting] = useState<SortingState>([]);
@@ -76,11 +82,13 @@ export function DataTable<TData, TValue>({
               placeholder={searchPlaceholder}
               value={globalFilter}
               onChange={(e) => setGlobalFilter(e.target.value)}
-              className="sm:max-w-sm"
+              aria-label={searchPlaceholder}
+              className={buscadorAncho ? "sm:min-w-0 sm:flex-1" : "sm:max-w-sm"}
             />
           ) : (
             <span />
           )}
+          {filtros}
           {acciones && <div className="flex flex-wrap justify-end gap-2">{acciones}</div>}
         </div>
       )}

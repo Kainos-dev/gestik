@@ -1,5 +1,33 @@
 // src/features/cargos/services.ts
-import { EstadoCargo } from './types';
+import type { EstadoCargo } from './types';
+import type { EstadoServicio } from '@/features/services/types';
+import { cobroIncluido, estadoEfectivo, hoyEnArgentina } from '@/features/services/calendario';
+import { dateToSqlDateString } from '@/lib/utils';
+
+/**
+ * Un cargo sólo se quita a mano, y sólo si todavía no venció, no tiene nada
+ * pagado, es el último del servicio (así no se mueve a qué cargo va cada pago)
+ * y el servicio ya no lo necesita: no está activo, o termina antes del cargo.
+ */
+export function puedeQuitarse(
+    cargo: {
+        vencimiento: Date;
+        montoCubierto: number;
+        esUltimo: boolean;
+        servicioEstado: EstadoServicio;
+        servicioFechaFin: string | null;
+    },
+    hoy: string = hoyEnArgentina()
+): boolean {
+    const vencimiento = new Date(cargo.vencimiento);
+    return (
+        cargo.esUltimo &&
+        cargo.montoCubierto === 0 &&
+        dateToSqlDateString(vencimiento) >= hoy &&
+        (estadoEfectivo(cargo.servicioEstado, cargo.servicioFechaFin, hoy) !== 'ACTIVO' ||
+            !cobroIncluido(vencimiento, cargo.servicioFechaFin))
+    );
+}
 
 /**
  * Calcula el estado "real" a mostrar en la UI a partir de cuánto se cubrió

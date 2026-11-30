@@ -8,7 +8,7 @@ import { StatusBadge } from '@/components/shared/status-badge';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
 import { EditarClienteDialog } from './editar-cliente-dialog';
 import { formatDate } from '@/lib/utils';
-import { MODALIDAD_PAGO_LABELS } from '@/lib/constants';
+import { NuevoClienteDialog } from './new-client-dialog';
 
 const columns: ColumnDef<Cliente>[] = [
     {
@@ -33,11 +33,6 @@ const columns: ColumnDef<Cliente>[] = [
         cell: ({ row }) => <StatusBadge value={row.original.estado} />,
     },
     {
-        accessorKey: 'modalidadPago',
-        header: 'Modalidad',
-        cell: ({ row }) => MODALIDAD_PAGO_LABELS[row.original.modalidadPago] ?? row.original.modalidadPago,
-    },
-    {
         accessorKey: 'fechaAlta',
         header: 'Alta',
         cell: ({ row }) => formatDate(row.original.fechaAlta),
@@ -50,5 +45,13 @@ const columns: ColumnDef<Cliente>[] = [
 ];
 
 export function ClientesTable({ clientes }: { clientes: Cliente[] }) {
-    return <DataTable columns={columns} data={clientes} searchPlaceholder="Buscar cliente..." />;
+    return (
+        <DataTable
+            columns={columns}
+            data={clientes}
+            searchPlaceholder="Buscar Cliente"
+            buscadorAncho
+            acciones={<NuevoClienteDialog />}
+        />
+    );
 }

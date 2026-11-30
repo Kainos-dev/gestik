@@ -1,5 +1,7 @@
 // src/features/cargos/types.ts
 import { Moneda } from '@/lib/moneda';
+import type { EstadoServicio } from '@/features/services/types';
+import { puedeQuitarse } from './services';
 
 export type EstadoCargo = 'PENDIENTE' | 'PARCIAL' | 'PAGADO' | 'VENCIDO';
 
@@ -16,6 +18,7 @@ export interface Cargo {
     monto: number;
     moneda: Moneda;
     montoCubierto: number; // calculado en la query (waterfall de pagos), no se guarda
+    sePuedeQuitar: boolean; // ver puedeQuitarse en services.ts
     notas: string | null;
     createdAt: Date;
     updatedAt: Date;
@@ -35,6 +38,9 @@ export function mapCargo(row: {
     moneda: Cargo['moneda'];
     monto_cubierto: string;
     notas: Cargo['notas'];
+    es_ultimo: boolean;
+    servicio_estado: EstadoServicio;
+    servicio_fecha_fin: string | null;
     created_at: Cargo['createdAt'];
     updated_at: Cargo['updatedAt'];
 }): Cargo {
@@ -51,6 +57,13 @@ export function mapCargo(row: {
         monto: Number(row.monto),
         moneda: row.moneda,
         montoCubierto: Number(row.monto_cubierto),
+        sePuedeQuitar: puedeQuitarse({
+            vencimiento: row.vencimiento,
+            montoCubierto: Number(row.monto_cubierto),
+            esUltimo: row.es_ultimo,
+            servicioEstado: row.servicio_estado,
+            servicioFechaFin: row.servicio_fecha_fin,
+        }),
         notas: row.notas,
         createdAt: row.created_at,
         updatedAt: row.updated_at,

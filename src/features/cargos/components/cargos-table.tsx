@@ -12,6 +12,7 @@ import { formatDate } from '@/lib/utils';
 import { formatCurrency } from '@/lib/moneda';
 import { Cliente } from '@/features/clients/types';
 import { RegistrarPagoCargoButton } from './registrar-pago-cargo-button';
+import { QuitarCargoDialog } from './quitar-cargo-dialog';
 
 function nombreServicio(cargo: Cargo) {
     if (cargo.servicioTipo === 'OTRO') return cargo.servicioNombrePersonalizado ?? 'Otro';
@@ -87,12 +88,15 @@ function columnas(clientes: Cliente[], pendientesPorServicio: Map<string, number
                 if (pendienteFila <= 0) return null;
                 const pendienteServicio = pendientesPorServicio.get(row.original.servicioId) ?? 0;
                 return (
-                    <RegistrarPagoCargoButton
-                        clienteId={row.original.clienteId}
-                        servicioId={row.original.servicioId}
-                        montoSugerido={pendienteServicio}
-                        clientes={clientes}
-                    />
+                    <div className="flex items-center justify-end gap-1">
+                        {row.original.sePuedeQuitar && <QuitarCargoDialog cargo={row.original} />}
+                        <RegistrarPagoCargoButton
+                            clienteId={row.original.clienteId}
+                            servicioId={row.original.servicioId}
+                            montoSugerido={pendienteServicio}
+                            clientes={clientes}
+                        />
+                    </div>
                 );
             },
         },

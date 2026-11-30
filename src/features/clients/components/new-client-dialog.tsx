@@ -11,7 +11,7 @@ export function NuevoClienteDialog() {
 
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger render={<Button>+ Nuevo cliente</Button>} />
+            <DialogTrigger render={<Button>+ Nuevo Cliente</Button>} />
             <DialogContent>
                 <DialogHeader>
                     <DialogTitle>Nuevo Cliente</DialogTitle>

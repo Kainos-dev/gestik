@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { zImporte } from "@/lib/importe";
 import { MONEDAS } from "@/lib/moneda";
+import { cobroIncluido, primerCobro } from "./calendario";
 
 const optionalString = (max: number) =>
   z.preprocess(
@@ -34,7 +35,14 @@ export const ServicioSchema = z
     // true = se cobra el último día de cada mes (28/29/30/31) en vez del
     // mismo día que la fecha de inicio — ver calcularProximoVencimiento.
     venceFinDeMes: z.boolean().default(false),
+    // Último día de servicio, inclusive: "YYYY-MM-DD" (texto, sin hora ni zona
+    // horaria) o null si no tiene finalización programada.
+    fechaFin: z.iso.date('Fecha inválida').nullable().default(null),
     estado: z.enum(ESTADOS_SERVICIO).optional(),
+  })
+  .refine((data) => cobroIncluido(primerCobro(data), data.fechaFin), {
+    message: 'Con esa fecha el servicio no tendría ningún cobro: elegí una igual o posterior al primero',
+    path: ['fechaFin'],
   })
   .refine((data) => data.tipo !== 'OTRO' || Boolean(data.nombrePersonalizado), {
     message: 'Especificá el nombre cuando el tipo es "Otro"',
