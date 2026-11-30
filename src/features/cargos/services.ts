@@ -2,12 +2,16 @@
 import type { EstadoCargo } from './types';
 import type { EstadoServicio } from '@/features/services/types';
 import { cobroIncluido, estadoEfectivo, hoyEnArgentina } from '@/features/services/calendario';
+import { desactivadoEn, type PeriodoDesactivado } from '@/features/vigencia/periodos';
 import { dateToSqlDateString } from '@/lib/utils';
 
 /**
  * Un cargo sólo se quita a mano, y sólo si todavía no venció, no tiene nada
  * pagado, es el último del servicio (así no se mueve a qué cargo va cada pago)
- * y el servicio ya no lo necesita: no está activo, o termina antes del cargo.
+ * y el servicio ya no lo necesita: no está activo, o el cargo cae en un período
+ * desactivado o después de que termina. Si cae en un período desactivado se
+ * puede quitar aunque haya vencido, mientras sea del mes en curso (los
+ * anteriores ya tienen su reparto).
  */
 export function puedeQuitarse(
     cargo: {
@@ -16,15 +20,19 @@ export function puedeQuitarse(
         esUltimo: boolean;
         servicioEstado: EstadoServicio;
         servicioFechaFin: string | null;
+        servicioPeriodos: PeriodoDesactivado[];
     },
     hoy: string = hoyEnArgentina()
 ): boolean {
     const vencimiento = new Date(cargo.vencimiento);
+    const dia = dateToSqlDateString(vencimiento);
+    const desactivado = desactivadoEn(cargo.servicioPeriodos, dia);
     return (
         cargo.esUltimo &&
         cargo.montoCubierto === 0 &&
-        dateToSqlDateString(vencimiento) >= hoy &&
-        (estadoEfectivo(cargo.servicioEstado, cargo.servicioFechaFin, hoy) !== 'ACTIVO' ||
+        (dia >= hoy || (desactivado && dia.slice(0, 7) === hoy.slice(0, 7))) &&
+        (desactivado ||
+            estadoEfectivo(cargo.servicioEstado, cargo.servicioFechaFin, hoy) !== 'ACTIVO' ||
             !cobroIncluido(vencimiento, cargo.servicioFechaFin))
     );
 }

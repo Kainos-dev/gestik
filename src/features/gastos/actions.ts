@@ -6,49 +6,32 @@ import type { PoolClient } from 'pg';
 import { pool } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import { GastoFijoSchema, GastoFijoInput, GastoFijoDatos, GastoSchema, GastoInput } from './schema';
-import { CalendarioGastoFijo, proximoPago, proximoVencimientoAlEditar, seReabre, siguientePago } from './calendario';
-import { EstadoGastoFijo, FrecuenciaGasto, OrigenFondos, ResultadoGastoFijo } from './types';
-import { hoyEnArgentina } from '@/features/services/calendario';
+import {
+    CalendarioGastoFijo,
+    periodoSinVigencia,
+    proximoPago,
+    proximoVencimientoAlEditar,
+    siguientePago,
+} from './calendario';
+import { PLAN_NO_SE_DESACTIVA, fechasDeCuotas, importeCuota, montoDelPago, numeroDeCuota } from './cuotas';
+import { GastoPosterior, OrigenFondos, ResultadoGastoFijo } from './types';
+import { estadoEfectivo, hoyEnArgentina, seReactiva } from '@/features/services/calendario';
+import { guardarReactivacion, insertarPeriodo, leerPeriodos } from '@/features/vigencia/db';
+import {
+    desactivadoEn,
+    errorAlDesactivar,
+    errorAlReactivar,
+    periodoEnCurso,
+    type Vigencia,
+} from '@/features/vigencia/periodos';
 import { dateToSqlDateString, formatDate } from '@/lib/utils';
 
-export async function crearGastoFijo(data: GastoFijoInput) {
-    const parsed = GastoFijoSchema.parse(data);
-    const proximoVencimiento = siguientePago(parsed.fechaInicio, parsed);
-
-    await pool.query(
-        `INSERT INTO gastos_fijos (nombre, categoria, monto, moneda, frecuencia, fecha_inicio, proximo_vencimiento, notas, origen_fondos, fecha_fin)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::date)`,
-        [
-            parsed.nombre,
-            parsed.categoria,
-            parsed.monto,
-            parsed.moneda,
-            parsed.frecuencia,
-            parsed.fechaInicio,
-            proximoVencimiento,
-            parsed.notas ?? null,
-            parsed.origenFondos ?? 'CUENTA',
-            parsed.fechaFin,
-        ]
-    );
-
-    revalidarGastos();
-}
-
-export async function editarGastoFijo(
-    id: string,
-    data: GastoFijoInput,
-    conservarGastosPosteriores = false
-): Promise<ResultadoGastoFijo> {
-    const parsed = GastoFijoSchema.parse(data);
-
-    // Con la fila bloqueada, el cron y "Registrar del mes" no pueden avanzar el
-    // vencimiento ni generar un gasto en el medio de esta edición.
+async function enTransaccion(fn: (client: PoolClient) => Promise<ResultadoGastoFijo>): Promise<ResultadoGastoFijo> {
     const client = await pool.connect();
     let resultado: ResultadoGastoFijo;
     try {
         await client.query('BEGIN');
-        resultado = await editarBloqueado(client, id, parsed, conservarGastosPosteriores);
+        resultado = await fn(client);
         await client.query(resultado.ok ? 'COMMIT' : 'ROLLBACK');
     } catch (error) {
         await client.query('ROLLBACK');
@@ -56,7 +39,135 @@ export async function editarGastoFijo(
     } finally {
         client.release();
     }
+    return resultado;
+}
 
+// Bloquea el gasto fijo y recién después lee lo que depende de él: así el cron,
+// una edición y una desactivación simultáneas no se pisan ni generan dos veces
+// el mismo pago.
+async function bloquearGastoFijo(client: PoolClient, id: string) {
+    const { rows: [fila] } = await client.query(
+        `SELECT *, fecha_fin::text AS fecha_fin FROM gastos_fijos WHERE id = $1 FOR UPDATE`,
+        [id]
+    );
+    if (!fila) return null;
+
+    const calendario: CalendarioGastoFijo = {
+        fechaInicio: fila.fecha_inicio,
+        frecuencia: fila.frecuencia,
+        proximoVencimiento: fila.proximo_vencimiento,
+        fechaFin: fila.fecha_fin,
+        periodos: await leerPeriodos(client, 'gasto_fijo_id', id),
+    };
+    return { fila, calendario };
+}
+
+function vigenciaDe({ fila, calendario }: NonNullable<Awaited<ReturnType<typeof bloquearGastoFijo>>>, hoy: string): Vigencia {
+    const { fechaFin, periodos } = calendario;
+    return {
+        estado: fila.estado,
+        estadoEfectivo: estadoEfectivo(fila.estado, fechaFin, hoy, periodos),
+        fechaFin,
+        periodos,
+    };
+}
+
+// Gastos ya registrados de un gasto fijo desde un día (inclusive).
+async function gastosDesde(client: PoolClient, id: string, dia: string): Promise<GastoPosterior[]> {
+    const { rows } = await client.query(
+        `SELECT id, to_char(fecha AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS fecha, monto, moneda
+         FROM gastos
+         WHERE gasto_fijo_id = $1 AND (gastos.fecha AT TIME ZONE 'UTC')::date >= $2::date
+         ORDER BY gastos.fecha`,
+        [id, dia]
+    );
+    return rows.map((r) => ({ ...r, monto: Number(r.monto) }));
+}
+
+// Cuotas ya registradas de un plan. Las anuladas también cuentan: se pueden restaurar.
+async function cuotasRegistradas(client: PoolClient, id: string): Promise<number> {
+    const { rows: [{ registradas }] } = await client.query(
+        `SELECT (SELECT COUNT(*) FROM gastos WHERE gasto_fijo_id = $1 AND numero_cuota IS NOT NULL)::int
+              + (SELECT COUNT(*) FROM registros_anulados
+                 WHERE tabla = 'gastos' AND restaurado_at IS NULL AND datos->>'gasto_fijo_id' = $1
+                   AND datos->>'numero_cuota' IS NOT NULL)::int AS registradas`,
+        [id]
+    );
+    return registradas;
+}
+
+// Lo que se guarda según sea un gasto fijo común o un plan de cuotas. En el
+// plan, "monto" queda con el valor de la última cuota (sin centavos de más).
+function configuracionDe(parsed: GastoFijoDatos) {
+    const { fechaInicio } = parsed;
+    if (!parsed.enCuotas || !parsed.cuotas) {
+        const { monto, frecuencia, fechaFin } = parsed;
+        return { fechaInicio, monto, frecuencia, fechaFin, cuotas: null, montoTotal: null, fechas: [] };
+    }
+    const fechas = fechasDeCuotas(fechaInicio, parsed.cuotas);
+    return {
+        fechaInicio,
+        monto: importeCuota(parsed.monto, parsed.cuotas, parsed.cuotas),
+        frecuencia: 'MENSUAL' as const,
+        fechaFin: fechas.at(-1)!,
+        cuotas: parsed.cuotas,
+        montoTotal: parsed.monto,
+        fechas,
+    };
+}
+
+// Las cuotas con fecha de hoy o anterior las registra el cron en su próxima
+// corrida y descuentan plata: hay que confirmarlas antes de guardar el plan.
+function pedirConfirmacion(fechas: string[], hoy: string): ResultadoGastoFijo | null {
+    const cuotasVencidas = fechas.filter((fecha) => fecha <= hoy);
+    if (cuotasVencidas.length === 0) return null;
+    return { ok: false, error: 'El plan tiene cuotas con fecha de hoy o anterior.', cuotasVencidas };
+}
+
+export async function crearGastoFijo(
+    data: GastoFijoInput,
+    confirmarCuotasVencidas = false
+): Promise<ResultadoGastoFijo> {
+    const parsed = GastoFijoSchema.parse(data);
+    const config = configuracionDe(parsed);
+    const aviso = confirmarCuotasVencidas ? null : pedirConfirmacion(config.fechas, hoyEnArgentina());
+    if (aviso) return aviso;
+
+    // Un plan paga su primera cuota en la fecha de inicio; un gasto fijo común,
+    // un período después.
+    const proximoVencimiento = config.cuotas ? config.fechaInicio : siguientePago(config.fechaInicio, config);
+
+    await pool.query(
+        `INSERT INTO gastos_fijos (nombre, categoria, monto, moneda, frecuencia, fecha_inicio, proximo_vencimiento, origen_fondos, fecha_fin, cuotas, monto_total)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::date, $10, $11)`,
+        [
+            parsed.nombre,
+            parsed.categoria,
+            config.monto,
+            parsed.moneda,
+            config.frecuencia,
+            config.fechaInicio,
+            proximoVencimiento,
+            parsed.origenFondos ?? 'CUENTA',
+            config.fechaFin,
+            config.cuotas,
+            config.montoTotal,
+        ]
+    );
+
+    revalidarGastos();
+    return { ok: true };
+}
+
+// "confirmado": ya se avisó de los gastos posteriores a la finalización (se
+// conservan) o de las cuotas vencidas (las va a registrar el cron).
+export async function editarGastoFijo(
+    id: string,
+    data: GastoFijoInput,
+    confirmado = false
+): Promise<ResultadoGastoFijo> {
+    const parsed = GastoFijoSchema.parse(data);
+    const resultado = await enTransaccion((client) => editarBloqueado(client, id, parsed, confirmado));
     if (resultado.ok) revalidarGastos();
     return resultado;
 }
@@ -65,171 +176,256 @@ async function editarBloqueado(
     client: PoolClient,
     id: string,
     parsed: GastoFijoDatos,
-    conservarGastosPosteriores: boolean
+    confirmado: boolean
 ): Promise<ResultadoGastoFijo> {
-    const { rows: [actual] } = await client.query(
-        `SELECT frecuencia, fecha_inicio, proximo_vencimiento, origen_fondos, estado, fecha_fin::text AS fecha_fin
-         FROM gastos_fijos WHERE id = $1 FOR UPDATE`,
-        [id]
-    );
-    if (!actual) return { ok: false, error: 'El gasto fijo ya no existe.' };
+    const bloqueado = await bloquearGastoFijo(client, id);
+    if (!bloqueado) return { ok: false, error: 'El gasto fijo ya no existe.' };
+    const { fila: actual, calendario } = bloqueado;
+    const { periodos } = calendario;
+    const hoy = hoyEnArgentina();
+    const config = configuracionDe(parsed);
+    const estado = parsed.estado ?? actual.estado;
     validarOrigenFondos(parsed.origenFondos ?? actual.origen_fondos, parsed.moneda);
+
+    const planCambia =
+        config.cuotas !== actual.cuotas ||
+        (config.cuotas !== null &&
+            (config.montoTotal !== Number(actual.monto_total) ||
+                parsed.moneda !== actual.moneda ||
+                dateToSqlDateString(config.fechaInicio) !== dateToSqlDateString(actual.fecha_inicio)));
+
+    if (config.cuotas && estado === 'FINALIZADO') {
+        return { ok: false, error: 'Un plan de cuotas no se finaliza a mano: termina solo con la última cuota.' };
+    }
+    // Con una cuota registrada, cambiar el plan reescribiría algo que ya pasó.
+    if (planCambia && (await cuotasRegistradas(client, id)) > 0) {
+        return {
+            ok: false,
+            error: 'El plan ya tiene cuotas registradas: no se pueden cambiar el total, la moneda, la primera cuota ni la cantidad.',
+        };
+    }
+
+    if (planCambia && config.cuotas) {
+        const primera = config.fechas[0];
+        const existentes = await gastosDesde(client, id, primera);
+        if (existentes.length > 0) {
+            return {
+                ok: false,
+                error: `Ya hay un gasto registrado el ${formatDate(existentes[0].fecha)}. Para no pagarlo dos veces, la primera cuota tiene que ser posterior al último gasto registrado.`,
+            };
+        }
+        if (
+            estado !== 'ACTIVO' ||
+            periodoEnCurso(periodos, hoy) ||
+            config.fechas.some((fecha) => desactivadoEn(periodos, fecha))
+        ) {
+            return {
+                ok: false,
+                error: 'Para pasarlo a cuotas tiene que estar activo, y ninguna cuota puede caer en un período desactivado.',
+            };
+        }
+        const aviso = confirmado ? null : pedirConfirmacion(config.fechas, hoy);
+        if (aviso) return aviso;
+    }
 
     // Cambiar la fecha de finalización nunca borra gastos: si alguno ya
     // registrado queda después, se avisa y sólo se guarda con confirmación.
-    if (parsed.fechaFin && parsed.fechaFin !== actual.fecha_fin && !conservarGastosPosteriores) {
-        const { rows } = await client.query(
-            `SELECT id, to_char(fecha AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS fecha, monto, moneda
-             FROM gastos
-             WHERE gasto_fijo_id = $1 AND (gastos.fecha AT TIME ZONE 'UTC')::date > $2::date
-             ORDER BY gastos.fecha`,
-            [id, parsed.fechaFin]
-        );
-        if (rows.length > 0) {
+    if (!config.cuotas && config.fechaFin && config.fechaFin !== actual.fecha_fin && !confirmado) {
+        const finNuevo = config.fechaFin;
+        const gastosPosteriores = (await gastosDesde(client, id, finNuevo)).filter((g) => g.fecha > finNuevo);
+        if (gastosPosteriores.length > 0) {
             return {
                 ok: false,
                 error: 'Hay gastos ya registrados después de la fecha de finalización.',
-                gastosPosteriores: rows.map((r) => ({ ...r, monto: Number(r.monto) })),
+                gastosPosteriores,
             };
         }
     }
 
-    const calendario: CalendarioGastoFijo = {
-        fechaInicio: actual.fecha_inicio,
-        frecuencia: actual.frecuencia,
-        proximoVencimiento: actual.proximo_vencimiento,
-        fechaFin: actual.fecha_fin,
-    };
-    const hoy = hoyEnArgentina();
-
-    // Al reabrir uno que ya terminó se saltean los períodos hasta hoy. Si
-    // todavía le faltaba un pago de antes de terminar, se perdería: primero
-    // hay que registrarlo.
-    if (actual.estado === 'ACTIVO' && seReabre(actual.fecha_fin, parsed.fechaFin, hoy)) {
-        const pendiente = proximoPago(calendario);
-        if (pendiente) {
-            return {
-                ok: false,
-                error: `Falta registrar el pago del ${formatDate(pendiente)}. Registralo con "Registrar del mes" y después cambiá la fecha.`,
-            };
-        }
+    // Al reabrir uno que ya había terminado, los días sin vigencia quedan como
+    // un período desactivado. Lo que faltaba de antes de terminar se registra.
+    if (
+        !config.cuotas &&
+        actual.fecha_fin &&
+        seReactiva(
+            { estado: actual.estado, fechaFin: actual.fecha_fin, periodos },
+            { estado, fechaFin: config.fechaFin, periodos },
+            hoy
+        )
+    ) {
+        await insertarPeriodo(client, 'gasto_fijo_id', id, periodoSinVigencia(actual.fecha_fin, hoy));
     }
 
-    // proximoVencimientoAlEditar sólo recalcula si cambió el ciclo o si se
-    // reabre: antes cada edición lo pisaba con "fecha_inicio + 1 ciclo" y el
-    // cron volvía a generar gastos ya pagados.
+    // proximo_vencimiento sólo cambia si cambió el ciclo o el plan: antes cada
+    // edición lo pisaba con "fecha_inicio + 1 ciclo" y el cron volvía a generar
+    // gastos ya pagados. Las notas no se tocan: ya no están en el formulario.
+    let proximoVencimiento = proximoVencimientoAlEditar(calendario, config);
+    if (planCambia) proximoVencimiento = config.cuotas ? config.fechaInicio : siguientePago(config.fechaInicio, config);
+
     await client.query(
         `UPDATE gastos_fijos
      SET nombre = $1, categoria = $2, monto = $3, moneda = $4, frecuencia = $5, fecha_inicio = $6,
-         proximo_vencimiento = $7, estado = COALESCE($8, estado), notas = $9, updated_at = now(), origen_fondos = COALESCE($11, origen_fondos),
-         fecha_fin = $12::date
-     WHERE id = $10`,
+         proximo_vencimiento = $7, estado = $8, origen_fondos = COALESCE($9, origen_fondos),
+         fecha_fin = $10::date, cuotas = $11, monto_total = $12, updated_at = now()
+     WHERE id = $13`,
         [
             parsed.nombre,
             parsed.categoria,
-            parsed.monto,
+            config.monto,
             parsed.moneda,
-            parsed.frecuencia,
-            parsed.fechaInicio,
-            proximoVencimientoAlEditar(calendario, parsed, hoy),
-            parsed.estado,
-            parsed.notas ?? null,
-            id,
+            config.frecuencia,
+            config.fechaInicio,
+            proximoVencimiento,
+            estado,
             parsed.origenFondos ?? null,
-            parsed.fechaFin,
+            config.fechaFin,
+            config.cuotas,
+            config.montoTotal,
+            id,
         ]
     );
     return { ok: true };
 }
 
-interface CicloGastoFijo {
-    id: string;
-    estado: EstadoGastoFijo;
-    fecha_inicio: Date;
-    proximo_vencimiento: Date | null;
-    frecuencia: FrecuenciaGasto;
-}
+/**
+ * Desactiva el gasto fijo desde "desde" (inclusive, nunca posterior a hoy). Los
+ * pagos de ese día en adelante no se generan ni se proyectan; los anteriores
+ * sí, aunque el cron todavía no los haya registrado. No toca ningún gasto: si
+ * ya hay alguno desde esa fecha, sólo se guarda con confirmación. Un plan de
+ * cuotas nunca se desactiva.
+ */
+export async function desactivarGastoFijo(
+    id: string,
+    desde: string,
+    conservarGastosPosteriores = false
+): Promise<ResultadoGastoFijo> {
+    const resultado = await enTransaccion(async (client) => {
+        const bloqueado = await bloquearGastoFijo(client, id);
+        if (!bloqueado) return { ok: false, error: 'El gasto fijo ya no existe.' };
+        if (bloqueado.fila.cuotas) return { ok: false, error: PLAN_NO_SE_DESACTIVA };
+        const hoy = hoyEnArgentina();
+        const error = errorAlDesactivar(vigenciaDe(bloqueado, hoy), desde, hoy);
+        if (error) return { ok: false, error };
 
-async function renovarUnCicloGasto(gastoFijo: CicloGastoFijo): Promise<Date | null> {
-    const fechaBase = gastoFijo.proximo_vencimiento ?? gastoFijo.fecha_inicio;
-    const nuevoVencimiento = siguientePago(fechaBase, {
-        fechaInicio: gastoFijo.fecha_inicio,
-        frecuencia: gastoFijo.frecuencia,
+        const gastosPosteriores = conservarGastosPosteriores ? [] : await gastosDesde(client, id, desde);
+        if (gastosPosteriores.length > 0) {
+            return { ok: false, error: 'Hay gastos ya registrados desde la fecha de desactivación.', gastosPosteriores };
+        }
+        await insertarPeriodo(client, 'gasto_fijo_id', id, { desde, hasta: null });
+        return { ok: true };
     });
 
-    // El cron y el botón del historial pueden coincidir. Solo quien avance este
-    // vencimiento genera el gasto, con la cuenta configurada en el gasto fijo.
-    // Nunca se genera uno posterior a la fecha de finalización (inclusive).
-    const { rowCount } = await pool.query(
-        `WITH ciclo AS (
-             UPDATE gastos_fijos SET proximo_vencimiento = $1, updated_at = now()
-             WHERE id = $2 AND estado = 'ACTIVO' AND frecuencia = $3
-               AND date_trunc('milliseconds', proximo_vencimiento) IS NOT DISTINCT FROM $4::timestamptz
-               AND date_trunc('milliseconds', fecha_inicio) = $5::timestamptz
-               AND (fecha_fin IS NULL OR $7::date <= fecha_fin)
-             RETURNING *
-         )
-         INSERT INTO gastos (gasto_fijo_id, categoria, descripcion, monto, moneda, fecha, origen_fondos)
-         SELECT id, categoria, nombre, monto, moneda, $6, origen_fondos FROM ciclo`,
-        [nuevoVencimiento, gastoFijo.id, gastoFijo.frecuencia, gastoFijo.proximo_vencimiento, gastoFijo.fecha_inicio, fechaBase, dateToSqlDateString(fechaBase)]
-    );
-    return rowCount ? nuevoVencimiento : null;
+    if (resultado.ok) revalidarGastos();
+    return resultado;
 }
 
-export async function registrarGastoDelMes(gastoFijoId: string, vencimientoEsperado: Date | null) {
-    const { rows: [gastoFijo] } = await pool.query<CicloGastoFijo>(
-        `SELECT id, estado, fecha_inicio, proximo_vencimiento, frecuencia FROM gastos_fijos WHERE id = $1`,
-        [gastoFijoId]
-    );
-    if (!gastoFijo || gastoFijo.estado !== 'ACTIVO'
-        || gastoFijo.proximo_vencimiento?.getTime() !== vencimientoEsperado?.getTime()
-        || !(await renovarUnCicloGasto(gastoFijo))) {
-        return { ok: false, error: 'El período del gasto fijo cambió o ya no tiene más pagos. Actualizá la página y volvé a intentar.' };
-    }
+/**
+ * Reactiva el gasto fijo desde "fecha" (puede ser futura). La programación no
+ * cambia: el próximo pago es el primero que caiga en esa fecha o después. Si la
+ * reactivación todavía no llegó, cambia su fecha.
+ */
+export async function reactivarGastoFijo(id: string, fecha: string): Promise<ResultadoGastoFijo> {
+    const resultado = await enTransaccion(async (client) => {
+        const bloqueado = await bloquearGastoFijo(client, id);
+        if (!bloqueado) return { ok: false, error: 'El gasto fijo ya no existe.' };
+        if (bloqueado.fila.cuotas) return { ok: false, error: PLAN_NO_SE_DESACTIVA };
+        const { calendario } = bloqueado;
+        const { periodos } = calendario;
+        const hoy = hoyEnArgentina();
+        const error = errorAlReactivar(vigenciaDe(bloqueado, hoy), fecha, hoy);
+        if (error) return { ok: false, error };
 
-    revalidarGastos();
+        const pendiente = proximoPago({ ...calendario, fechaFin: null });
+        const primeraSinGenerar = pendiente && dateToSqlDateString(pendiente);
+        await guardarReactivacion(client, 'gasto_fijo_id', id, { periodos, fecha, hoy, primeraSinGenerar });
+        await client.query(`UPDATE gastos_fijos SET estado = 'ACTIVO', updated_at = now() WHERE id = $1`, [id]);
+        return { ok: true };
+    });
+
+    if (resultado.ok) revalidarGastos();
+    return resultado;
+}
+
+// Registra el próximo pago si ya llegó y avanza proximo_vencimiento. Devuelve
+// ok: false si no corresponde ninguno: no está activo, terminó, está
+// desactivado en esa fecha, o todavía no llegó. Usa la cuenta configurada en el
+// gasto fijo. Con la fila bloqueada, dos corridas simultáneas no lo duplican (y
+// en un plan, además, lo impide el índice único de numero_cuota).
+async function registrarProximoPago(client: PoolClient, id: string, hasta: Date): Promise<ResultadoGastoFijo> {
+    const bloqueado = await bloquearGastoFijo(client, id);
+    const pago = bloqueado?.fila.estado === 'ACTIVO' ? proximoPago(bloqueado.calendario) : null;
+    if (!bloqueado || !pago || pago > hasta) return { ok: false, error: 'No hay pagos para registrar.' };
+    const { fila, calendario } = bloqueado;
+
+    const numero = fila.cuotas ? numeroDeCuota(fila.fecha_inicio, pago) : null;
+    const monto = montoDelPago(
+        {
+            monto: Number(fila.monto),
+            montoTotal: fila.monto_total === null ? null : Number(fila.monto_total),
+            cuotas: fila.cuotas,
+            fechaInicio: fila.fecha_inicio,
+        },
+        pago
+    );
+    await client.query(
+        `INSERT INTO gastos (gasto_fijo_id, categoria, descripcion, monto, moneda, fecha, origen_fondos, numero_cuota)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+            id,
+            fila.categoria,
+            numero ? `${fila.nombre} (cuota ${numero} de ${fila.cuotas})` : fila.nombre,
+            monto,
+            fila.moneda,
+            pago,
+            fila.origen_fondos,
+            numero,
+        ]
+    );
+    await client.query(`UPDATE gastos_fijos SET proximo_vencimiento = $1, updated_at = now() WHERE id = $2`, [
+        siguientePago(pago, calendario),
+        id,
+    ]);
     return { ok: true };
 }
 
-// Se llama desde el cron diario (/api/cron/renovar-gastos-fijos): recorre
-// todo gasto fijo ACTIVO cuyo próximo vencimiento ya llegó y genera el/los
-// gasto(s) correspondientes — mismo patrón (incluido el catch-up) que
-// renovarServiciosVencidos en services/actions.ts.
+// Se llama desde el cron diario (/api/cron/renovar-gastos-fijos): recorre todo
+// gasto fijo guardado como ACTIVO cuyo próximo vencimiento ya llegó y registra
+// los pagos que correspondan (uno por período atrasado, con tope). Uno
+// terminado o desactivado sólo recibe los de antes que faltaban.
 const MAX_CICLOS_CATCH_UP = 24;
 
 export async function renovarGastosFijosVencidos() {
-    const { rows } = await pool.query<CicloGastoFijo>(
-        `SELECT id, estado, fecha_inicio, proximo_vencimiento, frecuencia FROM gastos_fijos WHERE estado = 'ACTIVO' AND proximo_vencimiento <= now()
-           AND (fecha_fin IS NULL OR (proximo_vencimiento AT TIME ZONE 'UTC')::date <= fecha_fin)`
+    const hasta = new Date();
+    const { rows } = await pool.query<{ id: string }>(
+        `SELECT id FROM gastos_fijos WHERE estado = 'ACTIVO' AND proximo_vencimiento <= $1`,
+        [hasta]
     );
 
     let gastosCreados = 0;
+    let renovados = 0;
     const errores: { gastoFijoId: string; error: string }[] = [];
-    const renovados: string[] = [];
 
-    for (const gastoFijo of rows) {
+    for (const { id } of rows) {
+        let ciclos = 0;
         try {
-            let vencimiento = gastoFijo.proximo_vencimiento;
-            let ciclos = 0;
-
-            while (vencimiento && vencimiento.getTime() <= Date.now() && ciclos < MAX_CICLOS_CATCH_UP) {
-                vencimiento = await renovarUnCicloGasto({ ...gastoFijo, proximo_vencimiento: vencimiento });
-                if (!vencimiento) break;
-                gastosCreados++;
+            while (
+                ciclos < MAX_CICLOS_CATCH_UP &&
+                (await enTransaccion((client) => registrarProximoPago(client, id, hasta))).ok
+            ) {
                 ciclos++;
             }
-
-            if (ciclos > 0) renovados.push(gastoFijo.id);
         } catch (err) {
-            errores.push({ gastoFijoId: gastoFijo.id, error: err instanceof Error ? err.message : String(err) });
+            errores.push({ gastoFijoId: id, error: err instanceof Error ? err.message : String(err) });
         }
+        gastosCreados += ciclos;
+        if (ciclos > 0) renovados++;
     }
 
     if (gastosCreados > 0) {
         revalidarGastos();
     }
 
-    return { renovados: renovados.length, gastosCreados, errores };
+    return { renovados, gastosCreados, errores };
 }
 
 // El gasto hereda la moneda del gasto fijo cuando está asociado a uno, igual
@@ -278,17 +474,45 @@ export async function crearGasto(data: GastoInput) {
     revalidarGastos();
 }
 
-// Elimina un gasto fijo que en realidad no se comporta como tal (ej. cuotas
-// que se pagan de forma irregular, no un débito automático mensual como
-// Adobe/hosting). El/los gastos que ya se habían generado a partir de él NO
+// Elimina un gasto fijo que en realidad no se comporta como tal (ej. pagos
+// irregulares, no un débito automático mensual como Adobe/hosting). El/los gastos que ya se habían generado a partir de él NO
 // se borran: "gasto_fijo_id" tiene ON DELETE SET NULL (ver migración
 // crear-tablas-gastos), así que quedan como gastos sueltos en "Registro de
 // Gastos", con su monto/fecha/descripción intactos, listos para seguir
 // registrando los próximos pagos a mano.
-export async function eliminarGastoFijo(id: string) {
-    await pool.query(`DELETE FROM gastos_fijos WHERE id = $1`, [id]);
+//
+// Un plan de cuotas sólo se elimina si no tiene ninguna registrada (ni
+// anulada): después es un compromiso en curso. Con la fila bloqueada, el cron
+// no puede registrar la primera en el medio. La fila completa, con los gastos
+// que tuviera de antes de ser un plan, queda en historial_ediciones.
+export async function eliminarGastoFijo(id: string): Promise<ResultadoGastoFijo> {
+    const resultado = await enTransaccion(async (client) => {
+        const bloqueado = await bloquearGastoFijo(client, id);
+        if (!bloqueado) return { ok: false, error: 'El gasto fijo ya no existe.' };
+        if (bloqueado.fila.cuotas) {
+            if ((await cuotasRegistradas(client, id)) > 0) {
+                return {
+                    ok: false,
+                    error: 'El plan ya tiene cuotas registradas, así que no se puede eliminar. Si una está mal, corregila o anulala en Historial de Gastos.',
+                };
+            }
+            await client.query(
+                `INSERT INTO historial_ediciones (tabla, registro_id, datos_anteriores, datos_nuevos)
+                 SELECT 'gastos_fijos', gf.id,
+                        to_jsonb(gf) || jsonb_build_object(
+                            'periodos', $2::jsonb,
+                            'gastos', ARRAY(SELECT g.id FROM gastos g WHERE g.gasto_fijo_id = gf.id)),
+                        jsonb_build_object('eliminado', true)
+                 FROM gastos_fijos gf WHERE gf.id = $1`,
+                [id, JSON.stringify(bloqueado.calendario.periodos)]
+            );
+        }
+        await client.query(`DELETE FROM gastos_fijos WHERE id = $1`, [id]);
+        return { ok: true };
+    });
 
-    revalidarGastos();
+    if (resultado.ok) revalidarGastos();
+    return resultado;
 }
 
 export async function editarGasto(id: string, data: GastoInput) {
@@ -296,11 +520,14 @@ export async function editarGasto(id: string, data: GastoInput) {
     const moneda = await resolverMonedaGasto(parsed.gastoFijoId, parsed.moneda);
     validarOrigenFondos(parsed.origenFondos, moneda);
 
+    // Una cuota registrada se puede corregir (la moneda es la del plan), pero
+    // sigue siendo la misma cuota del mismo plan. Las demás no se recalculan.
     const { rowCount } = await pool.query(
         `UPDATE gastos
      SET gasto_fijo_id = $1, categoria = $2, descripcion = $3, monto = $4, moneda = $5, fecha = $6,
          origen_fondos = $7, notas = $8, updated_at = now()
-     WHERE id = $9`,
+     WHERE id = $9
+       AND (numero_cuota IS NULL OR gasto_fijo_id IS NOT DISTINCT FROM $1)`,
         [
             parsed.gastoFijoId ?? null,
             parsed.categoria,
@@ -314,7 +541,15 @@ export async function editarGasto(id: string, data: GastoInput) {
         ]
     );
 
-    if (!rowCount) return { ok: false, error: 'El gasto ya no está vigente.' };
+    if (!rowCount) {
+        const { rowCount: existe } = await pool.query('SELECT 1 FROM gastos WHERE id = $1', [id]);
+        return {
+            ok: false,
+            error: existe
+                ? 'Es una cuota de un plan: no se puede pasar a otro gasto fijo.'
+                : 'El gasto ya no está vigente.',
+        };
+    }
 
     revalidarGastos();
     return { ok: true };

@@ -40,8 +40,8 @@ export async function getServiciosParaSelector(clienteId: string, excluirPagoId?
                           WHERE p.servicio_id = s.id AND ($2::text IS NULL OR p.id <> $2)), 0)
             )::float8 AS saldo_pendiente
      FROM servicios s
-     -- Al editar, también el servicio que ya tenía el pago aunque esté pausado o
-     -- finalizado: si no, el selector no podría mostrarlo.
+     -- Al editar, también el servicio que ya tenía el pago aunque esté
+     -- finalizado (a mano): si no, el selector no podría mostrarlo.
      WHERE s.cliente_id = $1
        AND (s.estado = 'ACTIVO' OR s.id = (SELECT servicio_id FROM pagos WHERE id = $2::text))
      ORDER BY s.tipo`,

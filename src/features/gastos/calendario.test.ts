@@ -2,10 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
     CalendarioGastoFijo,
     fechasDePago,
+    periodoSinVigencia,
     proximoPago,
     proximoVencimientoAlEditar,
     quedanPagosDesde,
-    seReabre,
     siguientePago,
 } from './calendario';
 import { GastoFijoSchema } from './schema';
@@ -47,6 +47,22 @@ describe('proximoPago', () => {
         ...regla('2026-11-15'),
         proximoVencimiento: dia('2026-12-15'),
         fechaFin,
+        periodos: [],
+    });
+
+    it('saltea los pagos desactivados sin mover la programación (mensual, 30 días y anual)', () => {
+        const con = (frecuencia: FrecuenciaGasto, hasta: string | null) =>
+            texto(proximoPago({ ...gasto(null), frecuencia, periodos: [{ desde: '2026-12-01', hasta }] }));
+        expect(con('MENSUAL', '2027-01-15')).toBe('2027-01-15'); // el día de la reactivación ya cuenta
+        expect(con('MENSUAL', '2027-01-16')).toBe('2027-02-15');
+        expect(con('MENSUAL_30_DIAS', '2027-01-15')).toBe('2027-02-13'); // 15/12 → 14/1 → 13/2
+        expect(con('ANUAL', '2027-01-15')).toBe('2027-12-15');
+        expect(con('MENSUAL', null)).toBeNull();
+    });
+
+    it('lo anterior a la desactivación se genera igual, y nunca pasa de la finalización', () => {
+        expect(texto(proximoPago({ ...gasto(null), periodos: [{ desde: '2026-12-16', hasta: null }] }))).toBe('2026-12-15');
+        expect(proximoPago({ ...gasto('2027-01-31'), periodos: [{ desde: '2026-12-01', hasta: '2027-02-01' }] })).toBeNull();
     });
 
     it('la finalización es inclusive', () => {
@@ -85,38 +101,24 @@ describe('proximoVencimientoAlEditar', () => {
         ...regla('2026-01-10'),
         proximoVencimiento: dia('2026-12-10'),
         fechaFin: null,
+        periodos: [],
     };
 
-    it('sin cambiar el ciclo no mueve el vencimiento, aunque se agregue o quite la finalización', () => {
-        const editar = (antes: string | null, despues: string | null) =>
-            texto(proximoVencimientoAlEditar({ ...actual, fechaFin: antes }, { ...actual, fechaFin: despues }, '2026-11-30'));
-        expect(editar(null, '2027-01-31')).toBe('2026-12-10');
-        expect(editar('2027-01-31', null)).toBe('2026-12-10');
+    it('sin cambiar el ciclo no mueve el vencimiento', () => {
+        expect(texto(proximoVencimientoAlEditar(actual, actual))).toBe('2026-12-10');
     });
 
     it('al cambiar el ciclo, es un período después del inicio (como siempre)', () => {
-        const nuevo = { ...regla('2026-11-20'), fechaFin: null };
-        expect(texto(proximoVencimientoAlEditar(actual, nuevo, '2026-11-30'))).toBe('2026-12-20');
+        expect(texto(proximoVencimientoAlEditar(actual, regla('2026-11-20')))).toBe('2026-12-20');
     });
 
     it('al reabrir uno terminado saltea los períodos en que no estuvo vigente, e incluye el de hoy', () => {
-        const terminado = { ...actual, fechaFin: '2026-11-30' };
-        const reabrir = (hoy: string) => texto(proximoVencimientoAlEditar(terminado, { ...actual, fechaFin: null }, hoy));
+        const reabrir = (hoy: string) =>
+            texto(proximoPago({ ...actual, periodos: [periodoSinVigencia('2026-11-30', hoy)] }));
+        expect(periodoSinVigencia('2026-11-30', '2027-03-05')).toEqual({ desde: '2026-12-01', hasta: '2027-03-05' });
         expect(reabrir('2027-03-05')).toBe('2027-03-10');
         expect(reabrir('2027-03-10')).toBe('2027-03-10');
         expect(reabrir('2027-03-11')).toBe('2027-04-10');
-    });
-});
-
-describe('seReabre', () => {
-    it('sólo si ya había terminado y la nueva fecha es posterior o no hay', () => {
-        const hoy = '2027-01-15';
-        expect(seReabre('2027-01-14', null, hoy)).toBe(true);
-        expect(seReabre('2027-01-14', '2027-06-30', hoy)).toBe(true);
-        expect(seReabre('2027-01-14', '2027-01-14', hoy)).toBe(false);
-        expect(seReabre('2027-01-14', '2027-01-01', hoy)).toBe(false);
-        expect(seReabre('2027-01-15', null, hoy)).toBe(false); // hoy es su último día
-        expect(seReabre(null, '2027-06-30', hoy)).toBe(false);
     });
 });
 
@@ -136,6 +138,13 @@ describe('GastoFijoSchema', () => {
         expect(valido({ fechaFin: '2026-11-15' })).toBe(true);
         expect(valido({ fechaFin: '2026-11-14' })).toBe(false);
         expect(valido({ fechaFin: '2027-02-29' })).toBe(false); // no existe
+    });
+
+    it('un plan necesita entre 2 y 120 cuotas, y un gasto común las ignora', () => {
+        expect(valido({ enCuotas: true, cuotas: '6' })).toBe(true);
+        for (const cuotas of ['', '1', '121', '2,5', 'seis']) expect(valido({ enCuotas: true, cuotas })).toBe(false);
+        expect(valido({ enCuotas: true, cuotas: '3', monto: '0,02' })).toBe(false);
+        expect(valido({ enCuotas: false, cuotas: 'seis' })).toBe(true);
     });
 
     it('sólo acepta las cinco categorías de gastos fijos', () => {

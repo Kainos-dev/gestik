@@ -15,10 +15,11 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 describe.skipIf(!url)('Finalización de gastos fijos en PostgreSQL local', async () => {
     process.env.DATABASE_URL = url;
     const { pool } = await import('@/lib/db');
-    const { crearGastoFijo, editarGastoFijo, registrarGastoDelMes, renovarGastosFijosVencidos } =
+    const { crearGastoFijo, editarGastoFijo, renovarGastosFijosVencidos } =
         await import('@/features/gastos/actions');
     const { getGastosFijos, getGastoFijoById } = await import('@/features/gastos/queries');
     const { hoyEnArgentina } = await import('@/features/services/calendario');
+    const { proximoPago } = await import('@/features/gastos/calendario');
     const { dateToSqlDateString } = await import('@/lib/utils');
 
     const creados: string[] = [];
@@ -56,8 +57,6 @@ describe.skipIf(!url)('Finalización de gastos fijos en PostgreSQL local', async
 
         const fijo = (await getGastoFijoById(id))!;
         expect(fijo).toMatchObject({ fechaFin: '2025-04-30', estado: 'ACTIVO' });
-        expect((await registrarGastoDelMes(id, fijo.proximoVencimiento)).ok).toBe(false);
-        expect(await fechasDe(id)).toHaveLength(3);
     });
 
     it('deja afuera el pago del día siguiente a la finalización', async () => {
@@ -81,27 +80,26 @@ describe.skipIf(!url)('Finalización de gastos fijos en PostgreSQL local', async
 
         expect(await editarGastoFijo(id, { ...d, fechaFin: null })).toEqual({ ok: true });
         const hoy = hoyEnArgentina();
-        expect(dateToSqlDateString((await getGastoFijoById(id))!.proximoVencimiento!) >= hoy).toBe(true);
+        expect(dateToSqlDateString(proximoPago((await getGastoFijoById(id))!)!) >= hoy).toBe(true);
         await renovarGastosFijosVencidos();
         expect((await gastosDe(id)).filter((g) => g.fecha < hoy)).toEqual(antes);
     });
 
-    it('no deja reabrirlo si le falta un pago de antes de terminar', async () => {
+    it('al reabrirlo no pierde un pago de antes de terminar que todavía faltaba', async () => {
         const d = datos('2025-01-10', '2025-03-31');
         const id = await crear(d);
-        const antes = await getGastoFijoById(id);
-        expect(await editarGastoFijo(id, { ...d, fechaFin: null })).toMatchObject({
-            ok: false, error: expect.stringContaining('10/2/2025'),
-        });
-        expect(await getGastoFijoById(id)).toEqual(antes);
+        expect(await editarGastoFijo(id, { ...d, fechaFin: null })).toEqual({ ok: true });
+        await renovarGastosFijosVencidos();
+        const hoy = hoyEnArgentina();
+        expect((await fechasDe(id)).filter((fecha) => fecha < hoy)).toEqual(['2025-02-10', '2025-03-10']);
     });
 
     it('avisa los gastos posteriores, no guarda sin confirmar y al confirmar los conserva iguales', async () => {
+        // Se registran los dos primeros y después se le quita la finalización.
         const d = datos('2025-01-10', null);
-        const id = await crear(d);
-        for (let i = 0; i < 2; i++) {
-            expect(await registrarGastoDelMes(id, (await getGastoFijoById(id))!.proximoVencimiento)).toEqual({ ok: true });
-        }
+        const id = await crear({ ...d, fechaFin: '2025-03-31' } as unknown as typeof d);
+        await renovarGastosFijosVencidos();
+        await pool.query('UPDATE gastos_fijos SET fecha_fin = NULL WHERE id = $1', [id]);
         const antes = await gastosDe(id);
         const fijo = await getGastoFijoById(id);
 

@@ -21,7 +21,6 @@ export const TIPOS_SERVICIO = [
 ] as const;
 
 export const FRECUENCIAS_SERVICIO = ["UNICO", "MENSUAL", "ANUAL"] as const;
-export const ESTADOS_SERVICIO = ["ACTIVO", "PAUSADO", "FINALIZADO"] as const;
 
 export const ServicioSchema = z
   .object({
@@ -38,7 +37,9 @@ export const ServicioSchema = z
     // Último día de servicio, inclusive: "YYYY-MM-DD" (texto, sin hora ni zona
     // horaria) o null si no tiene finalización programada.
     fechaFin: z.iso.date('Fecha inválida').nullable().default(null),
-    estado: z.enum(ESTADOS_SERVICIO).optional(),
+    // Lo único que se cambia al editar. Desactivar y reactivar llevan fecha y
+    // tienen sus propias acciones (ver desactivarServicio y reactivarServicio).
+    estado: z.literal('FINALIZADO').optional(),
   })
   .refine((data) => cobroIncluido(primerCobro(data), data.fechaFin), {
     message: 'Con esa fecha el servicio no tendría ningún cobro: elegí una igual o posterior al primero',

@@ -1,6 +1,7 @@
 // src/features/cargos/types.ts
 import { Moneda } from '@/lib/moneda';
 import type { EstadoServicio } from '@/features/services/types';
+import type { PeriodoDesactivado } from '@/features/vigencia/periodos';
 import { puedeQuitarse } from './services';
 
 export type EstadoCargo = 'PENDIENTE' | 'PARCIAL' | 'PAGADO' | 'VENCIDO';
@@ -41,6 +42,7 @@ export function mapCargo(row: {
     es_ultimo: boolean;
     servicio_estado: EstadoServicio;
     servicio_fecha_fin: string | null;
+    servicio_periodos: PeriodoDesactivado[];
     created_at: Cargo['createdAt'];
     updated_at: Cargo['updatedAt'];
 }): Cargo {
@@ -63,6 +65,7 @@ export function mapCargo(row: {
             esUltimo: row.es_ultimo,
             servicioEstado: row.servicio_estado,
             servicioFechaFin: row.servicio_fecha_fin,
+            servicioPeriodos: row.servicio_periodos,
         }),
         notas: row.notas,
         createdAt: row.created_at,

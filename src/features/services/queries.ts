@@ -1,10 +1,13 @@
 // src/features/servicios/queries.ts
 import { pool } from "@/lib/db";
+import { sqlPeriodos } from "@/features/vigencia/db";
 import { Servicio, mapServicio } from "./types";
 
 // Lo que mapServicio necesita además de s.*: las fechas date como texto (van después
-// de s.* para pisar la versión Date) y los vencimientos de sus cargos.
+// de s.* para pisar la versión Date), los períodos en que estuvo desactivado y
+// los vencimientos de sus cargos.
 const COLUMNAS = `s.*, s.fecha_fin::text AS fecha_fin, s.cobrar_desde::text AS cobrar_desde,
+       ${sqlPeriodos("servicio_id", "s.id")} AS periodos,
        (SELECT MAX(g.vencimiento) FROM cargos g WHERE g.servicio_id = s.id) AS ultimo_vencimiento,
        ARRAY(SELECT to_char(g.vencimiento AT TIME ZONE 'UTC', 'YYYY-MM-DD')
              FROM cargos g WHERE g.servicio_id = s.id ORDER BY 1) AS vencimientos`;

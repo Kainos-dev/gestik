@@ -1,18 +1,30 @@
 // src/features/gastos/queries.ts
 import { pool } from '@/lib/db';
 import { GastoFijo, mapGastoFijo, Gasto, GastoAnulado, mapGasto } from './types';
+import { sqlPeriodos } from '@/features/vigencia/db';
 import { MONEDAS, Moneda } from '@/lib/moneda';
 
 // fecha_fin (date) va como texto y después de *, para pisar la versión Date.
+// Una cuota anulada no vuelve a generarse: cuenta aparte hasta que se restaura.
+const COLUMNAS_GASTO_FIJO = `gf.*, gf.fecha_fin::text AS fecha_fin,
+       ${sqlPeriodos('gasto_fijo_id', 'gf.id')} AS periodos,
+       (SELECT COUNT(*)::int FROM gastos g
+        WHERE g.gasto_fijo_id = gf.id AND g.numero_cuota IS NOT NULL) AS cuotas_pagadas,
+       (SELECT COALESCE(SUM(g.monto), 0) FROM gastos g
+        WHERE g.gasto_fijo_id = gf.id AND g.numero_cuota IS NOT NULL) AS total_pagado,
+       (SELECT COUNT(*)::int FROM registros_anulados ra
+        WHERE ra.tabla = 'gastos' AND ra.restaurado_at IS NULL AND ra.datos->>'gasto_fijo_id' = gf.id
+          AND ra.datos->>'numero_cuota' IS NOT NULL) AS cuotas_anuladas`;
+
 export async function getGastosFijos(): Promise<GastoFijo[]> {
     const { rows } = await pool.query(
-        `SELECT *, fecha_fin::text AS fecha_fin FROM gastos_fijos ORDER BY proximo_vencimiento ASC NULLS LAST`
+        `SELECT ${COLUMNAS_GASTO_FIJO} FROM gastos_fijos gf ORDER BY gf.proximo_vencimiento ASC NULLS LAST`
     );
     return rows.map(mapGastoFijo);
 }
 
 export async function getGastoFijoById(id: string): Promise<GastoFijo | null> {
-    const { rows } = await pool.query(`SELECT *, fecha_fin::text AS fecha_fin FROM gastos_fijos WHERE id = $1`, [id]);
+    const { rows } = await pool.query(`SELECT ${COLUMNAS_GASTO_FIJO} FROM gastos_fijos gf WHERE gf.id = $1`, [id]);
     return rows[0] ? mapGastoFijo(rows[0]) : null;
 }
 

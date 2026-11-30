@@ -3,9 +3,10 @@
 
 import { pool } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
+import { leerPeriodos } from '@/features/vigencia/db';
 import { puedeQuitarse } from './services';
 
-// Única forma de sacar un cargo: a mano, uno por uno y con motivo. Pausar,
+// Única forma de sacar un cargo: a mano, uno por uno y con motivo. Desactivar,
 // finalizar o cambiar la fecha de finalización de un servicio nunca lo hacen.
 // La fila completa queda guardada en historial_ediciones (datos_nuevos lleva
 // "quitado" y el motivo).
@@ -51,6 +52,7 @@ export async function quitarCargo(id: string, motivo: string): Promise<{ ok: tru
             esUltimo: cargo.es_ultimo,
             servicioEstado: servicio.estado,
             servicioFechaFin: servicio.fecha_fin,
+            servicioPeriodos: await leerPeriodos(client, 'servicio_id', referencia.servicio_id),
         })) {
             await client.query('ROLLBACK');
             return { ok: false, error: 'Ese cargo no se puede quitar: revisá si venció, si tiene pagos, si hay otro posterior o si el servicio está activo' };
@@ -64,7 +66,7 @@ export async function quitarCargo(id: string, motivo: string): Promise<{ ok: tru
         );
         await client.query('DELETE FROM cargos WHERE id = $1', [id]);
         // Ese cobro vuelve a quedar pendiente por si el servicio se reactiva
-        // antes de su fecha (después, cobrar_desde impide que se genere).
+        // antes de su fecha (mientras caiga en un período desactivado, no se genera).
         await client.query(
             `UPDATE servicios SET proximo_vencimiento = LEAST(proximo_vencimiento, $2), updated_at = now()
              WHERE id = $1 AND frecuencia <> 'UNICO'`,

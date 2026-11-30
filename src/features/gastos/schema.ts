@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { zImporte } from '@/lib/importe';
 import { MONEDAS } from '@/lib/moneda';
 import { dateToSqlDateString } from '@/lib/utils';
+import { MAX_CUOTAS, MIN_CUOTAS } from './cuotas';
 
 const optionalString = (max: number) =>
     z.preprocess(
@@ -26,7 +27,6 @@ export const CATEGORIAS_GASTO = [
 export const CATEGORIAS_GASTO_FIJO = ['SOFTWARE', 'EQUIPAMIENTO', 'OFICINA', 'IMPUESTOS', 'OTRO'] as const;
 
 export const FRECUENCIAS_GASTO = ['MENSUAL', 'MENSUAL_30_DIAS', 'ANUAL'] as const;
-export const ESTADOS_GASTO_FIJO = ['ACTIVO', 'PAUSADO', 'FINALIZADO'] as const;
 // De dónde sale la plata de un gasto — refleja el enum "origen_fondos" de
 // Postgres (migración agregar-origen-fondos-a-gastos).
 export const ORIGENES_FONDOS = ['CUENTA', 'CAJA_AHORRO', 'ARQ'] as const;
@@ -42,15 +42,30 @@ export const GastoFijoSchema = z.object({
     // Último día en que puede generar un pago (inclusive): "YYYY-MM-DD", o null
     // si no tiene finalización programada.
     fechaFin: z.iso.date('Fecha inválida').nullable().default(null),
-    estado: z.enum(ESTADOS_GASTO_FIJO).optional(),
+    // Plan de cuotas: "monto" es el total de la compra, "fechaInicio" la primera
+    // cuota, y el servidor calcula la frecuencia (mensual) y la finalización.
+    enCuotas: z.boolean().default(false),
+    cuotas: z.preprocess(
+        (val) => (val === '' || val === null || val === undefined ? undefined : Number(val)),
+        z.number().optional().catch(undefined)
+    ),
+    // Lo único que se cambia al editar. Desactivar y reactivar llevan fecha y
+    // tienen sus propias acciones (desactivarGastoFijo y reactivarGastoFijo).
+    estado: z.literal('FINALIZADO').optional(),
     origenFondos: z.enum(ORIGENES_FONDOS).optional(),
-    notas: optionalString(2000),
+    // "notas" no se carga ni se edita: la columna conserva las que existan.
 }).refine((g) => g.origenFondos !== 'CAJA_AHORRO' || g.moneda === 'ARS', {
     message: 'La Caja de Ahorro solo admite gastos en pesos',
     path: ['origenFondos'],
-}).refine((g) => !g.fechaFin || g.fechaFin >= dateToSqlDateString(g.fechaInicio), {
+}).refine((g) => g.enCuotas || !g.fechaFin || g.fechaFin >= dateToSqlDateString(g.fechaInicio), {
     message: 'La fecha de finalización no puede ser anterior a la de inicio',
     path: ['fechaFin'],
+}).refine((g) => !g.enCuotas || (Number.isInteger(g.cuotas) && g.cuotas! >= MIN_CUOTAS && g.cuotas! <= MAX_CUOTAS), {
+    message: `Ingresá una cantidad de ${MIN_CUOTAS} a ${MAX_CUOTAS} cuotas`,
+    path: ['cuotas'],
+}).refine((g) => !g.enCuotas || !g.cuotas || Math.round(g.monto * 100) >= g.cuotas, {
+    message: 'El total no alcanza para esa cantidad de cuotas',
+    path: ['monto'],
 });
 
 export type GastoFijoInput = z.input<typeof GastoFijoSchema>;

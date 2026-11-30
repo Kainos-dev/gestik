@@ -26,7 +26,7 @@ export function EditarGastoFijoDialog({ gastoFijo }: { gastoFijo: GastoFijo }) {
                     </Button>
                 }
             />
-            <DialogContent className="max-h-[90vh] overflow-y-auto">
+            <DialogContent className="max-h-[95vh] gap-4 overflow-y-auto sm:max-w-xl sm:p-5">
                 <DialogHeader>
                     <DialogTitle>Editar Gasto Fijo</DialogTitle>
                 </DialogHeader>

@@ -7,6 +7,7 @@ import { getTotalIngresosMes } from '@/features/finanzas/queries';
 import { MONEDAS, Moneda } from '@/lib/moneda';
 import { dateToSqlDateString } from '@/lib/utils';
 import { sqlCotizacionBlueVenta } from '@/lib/cotizacion-dolar';
+import { sqlPeriodos } from '@/features/vigencia/db';
 import { cobrosProyectadosEnMes } from './proyeccion';
 
 // Cargos cuyo vencimiento cae en un mes: es lo que "ingresa" ese mes en
@@ -151,7 +152,7 @@ export async function getCargosProyectadosMeses(meses: Date[]): Promise<CargoFac
     const { rows } = await pool.query(
         `SELECT s.id, s.tipo, s.nombre_personalizado, s.proximo_vencimiento, s.precio, s.moneda,
             s.frecuencia, s.vence_fin_de_mes, s.fecha_inicio, s.fecha_fin::text AS fecha_fin,
-            s.cobrar_desde::text AS cobrar_desde,
+            s.cobrar_desde::text AS cobrar_desde, ${sqlPeriodos('servicio_id', 's.id')} AS periodos,
             (SELECT MAX(g.vencimiento) FROM cargos g WHERE g.servicio_id = s.id) AS ultimo_vencimiento,
             c.nombre AS cliente_nombre, c.color AS cliente_color,
             CASE WHEN s.moneda = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('CURRENT_DATE')} END AS tipo_cambio
@@ -179,6 +180,7 @@ function proyectarMes(rows: any[], mes: Date): CargoFacturadoMes[] {
                 ultimoVencimiento: r.ultimo_vencimiento,
                 fechaFin: r.fecha_fin,
                 cobrarDesde: r.cobrar_desde,
+                periodos: r.periodos,
                 frecuencia: r.frecuencia,
                 venceFinDeMes: r.vence_fin_de_mes,
             },

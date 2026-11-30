@@ -10,12 +10,21 @@ import { EditarServicioDialog } from './edit-service-dialog';
 import { NuevoServicioDialog } from './new-service-dialog';
 import { BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { DataTable } from '@/components/shared/data-table';
+import { BotonVigencia, DetalleVigencia } from '@/features/vigencia/components/vigencia-dialog';
+import { vigenciaDeServicio } from './vigencia-servicio';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
 import { TIPO_SERVICIO_LABELS, FRECUENCIA_LABELS } from '@/lib/constants';
 import { formatDate, formatDateLocal } from '@/lib/utils';
 import { formatCurrency } from '@/lib/moneda';
 import { Cliente } from '@/features/clients/types';
+
+// Los títulos largos van en dos renglones: así entran los botones a 1440 px.
+function titulo(texto: string) {
+  return function Titulo() {
+    return <span className="inline-block w-20 py-1 leading-tight whitespace-normal">{texto}</span>;
+  };
+}
 
 function construirColumnas(clientes: Cliente[]): ColumnDef<Servicio>[] {
   return [
@@ -37,6 +46,7 @@ function construirColumnas(clientes: Cliente[]): ColumnDef<Servicio>[] {
           ? servicio.nombrePersonalizado ?? 'Otro'
           : TIPO_SERVICIO_LABELS[servicio.tipo],
       header: 'Servicio',
+      cell: ({ getValue }) => <span className="inline-block max-w-28 whitespace-normal">{getValue<string>()}</span>,
     },
     {
       accessorKey: 'precio',
@@ -50,9 +60,10 @@ function construirColumnas(clientes: Cliente[]): ColumnDef<Servicio>[] {
     },
     {
       accessorKey: 'proximoCobro',
-      header: 'Próx. renovación',
+      header: titulo('Próx. renovación'),
       cell: ({ row }) =>
-        row.original.proximoCobro ? formatDate(row.original.proximoCobro) : '—',
+        // Si se pausó o finalizó a mano, no se genera hasta reactivarlo.
+        row.original.estado === 'ACTIVO' && row.original.proximoCobro ? formatDate(row.original.proximoCobro) : '—',
     },
     {
       accessorKey: 'fechaFin',
@@ -61,7 +72,7 @@ function construirColumnas(clientes: Cliente[]): ColumnDef<Servicio>[] {
     },
     {
       id: 'estadoPago',
-      header: 'Estado de pago',
+      header: titulo('Estado de pago'),
       cell: ({ row }) => {
         const estadoPago = calcularEstadoRenovacion(row.original.estadoEfectivo, row.original.proximoCobro);
         return estadoPago ? <StatusBadge value={estadoPago} /> : <span className="text-muted-foreground text-sm">—</span>;
@@ -70,11 +81,16 @@ function construirColumnas(clientes: Cliente[]): ColumnDef<Servicio>[] {
     {
       accessorKey: 'estadoEfectivo',
       header: 'Estado',
-      cell: ({ row }) => <StatusBadge value={row.original.estadoEfectivo} />,
+      cell: ({ row }) => (
+        <div className="space-y-1">
+          <StatusBadge value={row.original.estadoEfectivo} />
+          <DetalleVigencia {...row.original} />
+        </div>
+      ),
     },
     {
       accessorKey: 'createdAt',
-      header: 'Fecha de creación',
+      header: titulo('Fecha de creación'),
       cell: ({ row }) => formatDateLocal(row.original.createdAt),
     },
     {
@@ -84,17 +100,18 @@ function construirColumnas(clientes: Cliente[]): ColumnDef<Servicio>[] {
         <div className="flex items-center justify-end gap-1">
           <EditarServicioDialog servicio={row.original} clientes={clientes} />
           <RenovarServicioDialog servicio={row.original} />
+          <BotonVigencia datos={vigenciaDeServicio(row.original)} />
         </div>
       ),
     },
   ];
 }
 
-type Vista = 'ACTIVOS' | 'PAUSADOS' | 'TODOS';
+type Vista = 'ACTIVOS' | 'DESACTIVADOS' | 'TODOS';
 
 const VISTAS: { value: Vista; label: string }[] = [
   { value: 'ACTIVOS', label: 'Activos' },
-  { value: 'PAUSADOS', label: 'Pausados' },
+  { value: 'DESACTIVADOS', label: 'Desactivados' },
   { value: 'TODOS', label: 'Todos' },
 ];
 

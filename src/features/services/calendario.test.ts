@@ -23,6 +23,7 @@ const base: CalendarioServicio = {
     ultimoVencimiento: utc('2026-12-15'), // cargo de la vieja "pospago"
     fechaFin: null,
     cobrarDesde: null,
+    periodos: [],
 };
 
 describe('reactivación', () => {
@@ -121,7 +122,7 @@ describe('fechasDeCobro (calendario del formulario)', () => {
 
     it('un servicio nuevo marca desde su primer cobro', () => {
         const regla = { fechaInicio: utc('2026-12-01'), frecuencia: 'MENSUAL' as const, venceFinDeMes: false };
-        const nuevo = { ...regla, proximoVencimiento: primerCobro(regla), ultimoVencimiento: null, fechaFin: null, cobrarDesde: null };
+        const nuevo = { ...regla, proximoVencimiento: primerCobro(regla), ultimoVencimiento: null, fechaFin: null, cobrarDesde: null, periodos: [] };
         expect(fechasDeCobro(nuevo, [], 2)).toEqual(['2026-12-01', '2027-01-01']);
     });
 });

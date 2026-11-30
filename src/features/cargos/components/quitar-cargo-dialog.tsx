@@ -71,7 +71,7 @@ export function QuitarCargoDialog({ cargo }: { cargo: Cargo }) {
                         id={`motivo-cargo-${cargo.id}`}
                         rows={2}
                         maxLength={500}
-                        placeholder="Ej: el servicio está pausado y este período no se presta"
+                        placeholder="Ej: el servicio está desactivado y este período no se presta"
                         value={motivo}
                         onChange={(e) => setMotivo(e.target.value)}
                     />

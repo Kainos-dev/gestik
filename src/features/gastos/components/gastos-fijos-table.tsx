@@ -1,19 +1,24 @@
 // src/features/gastos/components/gastos-fijos-table.tsx
 'use client';
 
-import { useTransition, type ReactNode } from 'react';
+import { useState, useTransition, type ReactNode } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { toast } from 'sonner';
 import { Trash2 } from 'lucide-react';
 import { GastoFijo } from '../types';
-import { registrarGastoDelMes, eliminarGastoFijo } from '../actions';
+import { eliminarGastoFijo } from '../actions';
 import { equivalenteEnPesos } from '../services';
 import { proximoPago } from '../calendario';
+import { montoDelPago } from '../cuotas';
 import { hoyEnArgentina } from '@/features/services/calendario';
 import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import { formatCurrency } from '@/lib/moneda';
 import { textoCotizacionArq } from './gastos-fijos-total';
+import { BotonVigencia, DetalleVigencia } from '@/features/vigencia/components/vigencia-dialog';
+import { vigenciaDeGastoFijo } from './vigencia-gasto-fijo';
+import { BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { DataTable } from '@/components/shared/data-table';
+import { StatusBadge } from '@/components/shared/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { EditarGastoFijoDialog } from './edit-gasto-fijo-dialog';
 import { Button } from '@/components/ui/button';
@@ -21,45 +26,11 @@ import { CATEGORIA_GASTO_LABELS, FRECUENCIA_GASTO_LABELS, ORIGEN_FONDOS_LABELS }
 import { formatDate } from '@/lib/utils';
 import { MontoConMoneda } from '@/components/shared/monto-con-moneda';
 
-function AccionRegistrar({ gastoFijo }: { gastoFijo: GastoFijo }) {
-    const [isPending, startTransition] = useTransition();
-
-    if (gastoFijo.estado !== 'ACTIVO' || !proximoPago(gastoFijo)) return null;
-
-    return (
-        <Button
-            variant="outline"
-            size="sm"
-            disabled={isPending}
-            onClick={() => {
-                const periodo = gastoFijo.proximoVencimiento ? formatDate(gastoFijo.proximoVencimiento) : 'este período';
-                const confirmado = window.confirm(
-                    `¿Registrar "${gastoFijo.nombre}" (${periodo})?\n\nSe va a registrar en ${ORIGEN_FONDOS_LABELS[gastoFijo.origenFondos]} y el próximo vencimiento va a avanzar al siguiente período.`,
-                );
-                if (!confirmado) return;
-
-                startTransition(async () => {
-                    try {
-                        const resultado = await registrarGastoDelMes(gastoFijo.id, gastoFijo.proximoVencimiento);
-                        if (!resultado.ok) {
-                            toast.error(resultado.error);
-                            return;
-                        }
-                        toast.success('Gasto del período registrado');
-                    } catch (error) {
-                        toast.error('Ocurrió un error al registrar el gasto');
-                        console.error(error);
-                    }
-                });
-            }}
-        >
-            Registrar del mes
-        </Button>
-    );
-}
-
 function AccionEliminar({ gastoFijo }: { gastoFijo: GastoFijo }) {
     const [isPending, startTransition] = useTransition();
+    const esPlan = gastoFijo.cuotas !== null;
+    // Con cuotas registradas (o anuladas) es un compromiso en curso: no se elimina.
+    if (esPlan && gastoFijo.cuotasPagadas + gastoFijo.cuotasAnuladas > 0) return null;
 
     return (
         <Button
@@ -69,13 +40,17 @@ function AccionEliminar({ gastoFijo }: { gastoFijo: GastoFijo }) {
             disabled={isPending}
             onClick={() => {
                 const confirmado = window.confirm(
-                    `¿Eliminar "${gastoFijo.nombre}" de Gastos Fijos?\n\nNo se va a volver a generar automáticamente. Los gastos que ya se registraron a partir de él NO se borran: quedan como gastos sueltos en "Registro de Gastos".`,
+                    `¿Eliminar "${gastoFijo.nombre}" de Gastos Fijos?\n\n${esPlan ? `Todavía no tiene cuotas registradas: no se va a generar ninguna de las ${gastoFijo.cuotas}, y queda una copia del plan en el historial interno. ` : 'No se va a volver a generar automáticamente. '}Los gastos que ya se registraron a partir de él NO se borran: quedan como gastos sueltos en el Historial de Gastos.`,
                 );
                 if (!confirmado) return;
 
                 startTransition(async () => {
                     try {
-                        await eliminarGastoFijo(gastoFijo.id);
+                        const resultado = await eliminarGastoFijo(gastoFijo.id);
+                        if (!resultado.ok) {
+                            toast.error(resultado.error, { duration: 10000 });
+                            return;
+                        }
                         toast.success('Gasto fijo eliminado');
                     } catch (error) {
                         toast.error('Ocurrió un error al eliminar el gasto fijo');
@@ -93,11 +68,14 @@ function AccionEliminar({ gastoFijo }: { gastoFijo: GastoFijo }) {
 // cripto venta (costo aproximado de ARQ; se recalcula con cada cotización y el
 // monto en USD no cambia).
 function CeldaMonto({ gastoFijo, cotizacion }: { gastoFijo: GastoFijo; cotizacion: CotizacionCripto | null }) {
-    if (gastoFijo.moneda !== 'USD') return <MontoConMoneda monto={gastoFijo.monto} moneda={gastoFijo.moneda} />;
-    const ars = equivalenteEnPesos(gastoFijo.monto, 'USD', cotizacion?.venta ?? null);
+    // En un plan, la próxima cuota (puede tener un centavo más que las últimas).
+    const proximo = proximoPago(gastoFijo);
+    const monto = proximo ? montoDelPago(gastoFijo, proximo) : gastoFijo.monto;
+    if (gastoFijo.moneda !== 'USD') return <MontoConMoneda monto={monto} moneda={gastoFijo.moneda} />;
+    const ars = equivalenteEnPesos(monto, 'USD', cotizacion?.venta ?? null);
     return (
         <div>
-            <MontoConMoneda monto={gastoFijo.monto} moneda="USD" />
+            <MontoConMoneda monto={monto} moneda="USD" />
             <p
                 className={cotizacion?.desactualizada ? 'text-xs text-amber-500' : 'text-xs text-muted-foreground'}
                 title={cotizacion ? textoCotizacionArq(cotizacion) : undefined}
@@ -107,6 +85,26 @@ function CeldaMonto({ gastoFijo, cotizacion }: { gastoFijo: GastoFijo; cotizacio
                     : 'Sin cotización'}
             </p>
         </div>
+    );
+}
+
+// Total de la compra y avance del plan. Una cuota anulada sigue pendiente hasta
+// que se la restaura.
+function ResumenCuotas({ gastoFijo: g }: { gastoFijo: GastoFijo }) {
+    if (g.cuotas === null || g.montoTotal === null) return null;
+    return (
+        <p className="text-xs text-muted-foreground">
+            Total {formatCurrency(g.montoTotal, g.moneda)} en {g.cuotas} cuotas
+            <br />
+            Pagadas: {g.cuotasPagadas} · Pendientes: {g.cuotas - g.cuotasPagadas}
+            {g.cuotasAnuladas > 0 && ` (anuladas: ${g.cuotasAnuladas})`}
+            {g.cuotasPagadas > 0 && (
+                <>
+                    <br />
+                    Ya pagado: {formatCurrency(g.totalPagado, g.moneda)}
+                </>
+            )}
+        </p>
     );
 }
 
@@ -126,7 +124,19 @@ function CeldaFinaliza({ fechaFin }: { fechaFin: string | null }) {
 }
 
 const columnas = (cotizacion: CotizacionCripto | null): ColumnDef<GastoFijo>[] => [
-    { accessorKey: 'nombre', header: 'Nombre' },
+    {
+        accessorKey: 'nombre',
+        header: 'Nombre',
+        cell: ({ row }) => (
+            <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                    {row.original.nombre}
+                    <StatusBadge value={row.original.estadoEfectivo} />
+                </div>
+                <DetalleVigencia {...row.original} />
+            </div>
+        ),
+    },
     {
         accessorKey: 'categoria',
         header: 'Categoría',
@@ -135,7 +145,12 @@ const columnas = (cotizacion: CotizacionCripto | null): ColumnDef<GastoFijo>[] =
     {
         accessorKey: 'monto',
         header: 'Monto',
-        cell: ({ row }) => <CeldaMonto gastoFijo={row.original} cotizacion={cotizacion} />,
+        cell: ({ row }) => (
+            <>
+                <CeldaMonto gastoFijo={row.original} cotizacion={cotizacion} />
+                <ResumenCuotas gastoFijo={row.original} />
+            </>
+        ),
     },
     {
         id: 'cuenta',
@@ -146,13 +161,17 @@ const columnas = (cotizacion: CotizacionCripto | null): ColumnDef<GastoFijo>[] =
     {
         accessorKey: 'frecuencia',
         header: 'Frecuencia',
-        cell: ({ row }) => FRECUENCIA_GASTO_LABELS[row.original.frecuencia],
+        cell: ({ row }) => (
+            <span className="inline-block max-w-24 whitespace-normal">
+                {FRECUENCIA_GASTO_LABELS[row.original.frecuencia]}
+            </span>
+        ),
     },
     {
         accessorKey: 'proximoVencimiento',
         header: 'Próx. vencimiento',
         cell: ({ row }) => {
-            // Sólo si va a generar un pago: pausado o terminado, no hay próximo.
+            // Sólo si va a generar un pago: desactivado sin fecha de reactivación o terminado, no hay próximo.
             const proximo = row.original.estado === 'ACTIVO' ? proximoPago(row.original) : null;
             return proximo ? formatDate(proximo) : '—';
         },
@@ -168,12 +187,26 @@ const columnas = (cotizacion: CotizacionCripto | null): ColumnDef<GastoFijo>[] =
         cell: ({ row }) => (
             <div className="flex items-center justify-end gap-1">
                 <EditarGastoFijoDialog gastoFijo={row.original} />
-                <AccionRegistrar gastoFijo={row.original} />
+                <BotonVigencia datos={vigenciaDeGastoFijo(row.original)} />
                 <AccionEliminar gastoFijo={row.original} />
             </div>
         ),
     },
 ];
+
+type Vista = 'ACTIVOS' | 'DESACTIVADOS' | 'TODOS';
+
+const VISTAS: { value: Vista; label: string }[] = [
+    { value: 'ACTIVOS', label: 'Activos' },
+    { value: 'DESACTIVADOS', label: 'Desactivados' },
+    { value: 'TODOS', label: 'Todos' },
+];
+
+// Los finalizados sólo aparecen en "Todos", como en Servicios.
+function perteneceAVista(gastoFijo: GastoFijo, vista: Vista): boolean {
+    if (vista === 'TODOS') return true;
+    return gastoFijo.estadoEfectivo === (vista === 'ACTIVOS' ? 'ACTIVO' : 'PAUSADO');
+}
 
 export function GastosFijosTable({
     gastosFijos,
@@ -184,11 +217,24 @@ export function GastosFijosTable({
     cotizacion: CotizacionCripto | null;
     acciones?: ReactNode; // en el mismo renglón que el buscador (ej. "+ Nuevo gasto fijo")
 }) {
+    const [vista, setVista] = useState<Vista>('ACTIVOS');
+
     return (
         <DataTable
             columns={columnas(cotizacion)}
-            data={gastosFijos}
+            data={gastosFijos.filter((g) => perteneceAVista(g, vista))}
             searchPlaceholder="Buscar gasto fijo..."
+            filtros={
+                <BotoneraVistas
+                    etiqueta="Vista de gastos fijos"
+                    vistas={VISTAS.map((v) => ({
+                        ...v,
+                        cantidad: gastosFijos.filter((g) => perteneceAVista(g, v.value)).length,
+                    }))}
+                    actual={vista}
+                    onChange={setVista}
+                />
+            }
             acciones={acciones}
         />
     );

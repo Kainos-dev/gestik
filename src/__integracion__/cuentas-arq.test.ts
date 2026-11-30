@@ -17,7 +17,7 @@ describe.skipIf(!url)('Cuentas de Gestik en PostgreSQL local', async () => {
     const { registrarMovimientoCuenta } = await import('@/features/balance-mensual/actions');
     const { getDisponibleEnCuenta, getCajaDeAhorro, getSaldoArq, getMovimientosCuenta, getMovimientosArq, getMovimientosAhorro } =
         await import('@/features/balance-mensual/queries');
-    const { crearGasto, editarGasto, anularGasto, restaurarGasto, crearGastoFijo, registrarGastoDelMes } =
+    const { crearGasto, editarGasto, anularGasto, restaurarGasto, crearGastoFijo, renovarGastosFijosVencidos } =
         await import('@/features/gastos/actions');
     const { getGastos, getGastosAnulados, getGastosFijos } = await import('@/features/gastos/queries');
     const { crearPago } = await import('@/features/pagos/actions');
@@ -83,6 +83,7 @@ describe.skipIf(!url)('Cuentas de Gestik en PostgreSQL local', async () => {
     });
 
     it('lleva USDC por separado, paga la cuota fija una vez y solo reestima su equivalente', async () => {
+        await renovarGastosFijosVencidos(); // lo que ya estuviera vencido en la base no cuenta
         const inicial = await saldos();
         const depositoId = randomUUID();
         expect(await registrarMovimientoCuenta({
@@ -92,14 +93,13 @@ describe.skipIf(!url)('Cuentas de Gestik en PostgreSQL local', async () => {
             .toEqual({ ok: true });
 
         const nombre = randomUUID();
+        // Empezó hace 30 días: hoy corresponde un pago. Dos corridas a la vez lo registran una sola vez.
         await crearGastoFijo({
-            nombre, categoria: 'SOFTWARE', moneda: 'USD', monto: 10, frecuencia: 'MENSUAL', fechaInicio: fecha, origenFondos: 'ARQ',
+            nombre, categoria: 'SOFTWARE', moneda: 'USD', monto: 10, frecuencia: 'MENSUAL_30_DIAS',
+            fechaInicio: new Date(fecha.getTime() - 30 * 24 * 60 * 60 * 1000), origenFondos: 'ARQ',
         });
         const fijo = (await getGastosFijos()).find((g) => g.nombre === nombre)!;
-        const intentos = await Promise.all([
-            registrarGastoDelMes(fijo.id, fijo.proximoVencimiento), registrarGastoDelMes(fijo.id, fijo.proximoVencimiento),
-        ]);
-        expect(intentos.filter((r) => r.ok)).toHaveLength(1);
+        await Promise.all([renovarGastosFijosVencidos(), renovarGastosFijosVencidos()]);
         const cuotas = (await getGastos()).filter((g) => g.gastoFijoId === fijo.id);
         expect(cuotas).toHaveLength(1);
         expect((await getMovimientosArq()).find((m) => m.id === cuotas[0].id))

@@ -9,7 +9,7 @@ export const ESTADO_STYLES: Record<
     className: "bg-green-100 text-green-700 border-green-200",
   },
   PAUSADO: {
-    label: "Pausado",
+    label: "Desactivado",
     className: "bg-yellow-100 text-yellow-700 border-yellow-200",
   },
   FINALIZADO: {

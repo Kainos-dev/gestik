@@ -1,6 +1,7 @@
 // src/features/cargos/queries.ts
 import { pool } from '@/lib/db';
 import { Cargo, mapCargo } from './types';
+import { sqlPeriodos } from '@/features/vigencia/db';
 import { Moneda } from '@/lib/moneda';
 
 // Cuánto se cubrió de cada cargo, aplicando los pagos del servicio en orden
@@ -36,6 +37,7 @@ export async function getCargos(): Promise<Cargo[]> {
        s.nombre_personalizado AS servicio_nombre_personalizado,
        s.estado AS servicio_estado,
        s.fecha_fin::text AS servicio_fecha_fin,
+       ${sqlPeriodos('servicio_id', 's.id')} AS servicio_periodos,
        ROW_NUMBER() OVER (
          PARTITION BY a.servicio_id ORDER BY a.periodo DESC, a.created_at DESC, a.id DESC
        ) = 1 AS es_ultimo,

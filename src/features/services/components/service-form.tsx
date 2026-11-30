@@ -13,7 +13,6 @@ import {
   ServicioInput,
   TIPOS_SERVICIO,
   FRECUENCIAS_SERVICIO,
-  ESTADOS_SERVICIO,
 } from "../schema";
 import { crearServicio, editarServicio } from "../actions";
 import { CargoPosterior, Servicio } from "../types";
@@ -37,10 +36,11 @@ import {
   TIPO_SERVICIO_LABELS,
   FRECUENCIA_LABELS,
   DIA_DE_COBRO_LABELS,
-  ESTADO_STYLES,
 } from "@/lib/constants";
 import { ClienteColorDot } from "@/components/shared/cliente-color-dot";
 import { DatePicker } from "@/components/shared/date-picker";
+import { CampoEstado } from "@/features/vigencia/components/campo-estado";
+import { vigenciaDeServicio } from "./vigencia-servicio";
 
 interface ServicioFormProps {
   clientes: Cliente[]; // para poblar el selector
@@ -64,7 +64,8 @@ export function ServicioForm({
     handleSubmit,
     control,
     watch,
-    formState: { errors },
+    setValue,
+    formState: { errors, isDirty },
   } = useForm<ServicioFormInput, undefined, ServicioInput>({
     resolver: zodResolver(ServicioSchema),
     defaultValues: {
@@ -79,7 +80,6 @@ export function ServicioForm({
       fechaInicio: servicio?.fechaInicio ?? new Date(`${hoyEnArgentina()}T00:00:00Z`),
       fechaFin: servicio?.fechaFin ?? null,
       venceFinDeMes: servicio?.venceFinDeMes ?? false,
-      estado: servicio?.estado,
     },
   });
 
@@ -94,7 +94,10 @@ export function ServicioForm({
   const conflictoVigente = conflicto && conflicto.fechaFin === fechaFin ? conflicto.cargos : null;
 
   const estadoElegido = watch("estado");
-  const reactiva = Boolean(servicio && seReactiva(servicio, { estado: estadoElegido ?? servicio.estado, fechaFin }));
+  const reactiva = Boolean(
+    servicio &&
+      seReactiva(servicio, { estado: estadoElegido ?? servicio.estado, fechaFin, periodos: servicio.periodos }),
+  );
 
   // Mismo calendario que usa el servidor para renovar y proyectar, con lo que
   // está cargado en el formulario en este momento.
@@ -110,6 +113,7 @@ export function ServicioForm({
       ultimoVencimiento: servicio?.ultimoVencimiento ?? null,
       fechaFin: null,
       cobrarDesde: reactiva ? hoyEnArgentina() : (servicio?.cobrarDesde ?? null),
+      periodos: servicio?.periodos ?? [],
     },
     servicio?.vencimientosConCargo,
   );
@@ -392,36 +396,21 @@ export function ServicioForm({
         </div>
       )}
 
-      {esEdicion && (
-        <div className="space-y-1.5">
-          <Label htmlFor="estado">Estado</Label>
-          <Controller
-            name="estado"
-            control={control}
-            render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger id="estado">
-                  <SelectValue placeholder="Seleccionar estado">
-                    {(value: string) => ESTADO_STYLES[value]?.label ?? value}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {ESTADOS_SERVICIO.map((estado) => (
-                    <SelectItem key={estado} value={estado}>
-                      {ESTADO_STYLES[estado]?.label ?? estado}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
-        </div>
+      {servicio && (
+        <CampoEstado
+          datos={vigenciaDeServicio(servicio)}
+          finalizar={estadoElegido === "FINALIZADO"}
+          onFinalizar={(finalizar) =>
+            setValue("estado", finalizar ? "FINALIZADO" : undefined, { shouldDirty: true })
+          }
+          hayCambios={isDirty}
+        />
       )}
 
       {reactiva && (
         <p className="text-xs text-muted-foreground">
-          Al reactivarlo no se cobran los períodos en los que no estuvo activo: sólo los cobros programados
-          desde hoy.
+          Este servicio ya había terminado: no se cobran los períodos en los que no estuvo activo, sólo los
+          cobros programados desde hoy.
         </p>
       )}
 

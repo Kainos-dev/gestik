@@ -11,6 +11,7 @@
 // diciembre).
 import { calcularProximoVencimiento, ultimoDiaDelMes } from './services';
 import type { EstadoServicio, FrecuenciaServicio } from './types';
+import { desactivadoEn, type PeriodoDesactivado } from '@/features/vigencia/periodos';
 import { dateToSqlDateString } from '@/lib/utils';
 
 export interface ReglaDeCobro {
@@ -23,7 +24,10 @@ export interface CalendarioServicio extends ReglaDeCobro {
     proximoVencimiento: Date | null; // lo guardado en la base
     ultimoVencimiento: Date | null; // el vencimiento más nuevo entre sus cargos
     fechaFin: string | null; // "YYYY-MM-DD", último día de servicio (inclusive)
-    cobrarDesde: string | null; // "YYYY-MM-DD", última reactivación: nada anterior se cobra
+    // "YYYY-MM-DD": nada anterior se cobra. Se guarda al reabrir un servicio que
+    // había terminado por su fecha (y en las reactivaciones de antes de los períodos).
+    cobrarDesde: string | null;
+    periodos: PeriodoDesactivado[]; // sus cobros no se generan ni se proyectan
 }
 
 const MAX_SALTOS = 600;
@@ -43,6 +47,26 @@ export function siguienteCobro(cobro: Date, regla: ReglaDeCobro): Date | null {
         regla.venceFinDeMes,
         new Date(regla.fechaInicio).getUTCDate()
     );
+}
+
+/** Como siguienteCobro, pero salteando los que caen en un período desactivado. */
+export function siguienteCobroVigente(
+    cobro: Date,
+    servicio: ReglaDeCobro & { periodos: PeriodoDesactivado[] }
+): Date | null {
+    return saltear(siguienteCobro(cobro, servicio), servicio, (fecha) =>
+        desactivadoEn(servicio.periodos, dateToSqlDateString(fecha))
+    );
+}
+
+// Primer cobro desde "cobro" que no haya que omitir (null si no queda ninguno,
+// por ejemplo porque sigue desactivado).
+function saltear(cobro: Date | null, regla: ReglaDeCobro, omitir: (fecha: Date) => boolean): Date | null {
+    for (let i = 0; cobro && omitir(cobro); i++) {
+        if (i >= MAX_SALTOS) return null;
+        cobro = siguienteCobro(cobro, regla);
+    }
+    return cobro;
 }
 
 /** ¿El cobro de esa fecha entra antes de que termine el servicio? (inclusive) */
@@ -66,11 +90,9 @@ export function proximoCobroSinCargo(servicio: CalendarioServicio): Date | null 
 
     const yaPaso = (fecha: Date) =>
         (ultimo !== null && mesDe(fecha) <= mesDe(ultimo)) ||
-        (servicio.cobrarDesde !== null && dateToSqlDateString(fecha) < servicio.cobrarDesde);
-    for (let i = 0; cobro && yaPaso(cobro); i++) {
-        if (i >= MAX_SALTOS) return null;
-        cobro = siguienteCobro(cobro, servicio);
-    }
+        (servicio.cobrarDesde !== null && dateToSqlDateString(fecha) < servicio.cobrarDesde) ||
+        desactivadoEn(servicio.periodos, dateToSqlDateString(fecha));
+    cobro = saltear(cobro, servicio, yaPaso);
     return cobro && cobroIncluido(cobro, servicio.fechaFin) ? cobro : null;
 }
 
@@ -81,7 +103,7 @@ export function proximoCobroSinCargo(servicio: CalendarioServicio): Date | null 
  * viejos ni repite uno ya generado.
  */
 export function proximoVencimientoAlEditar(
-    actual: Omit<CalendarioServicio, 'fechaFin' | 'cobrarDesde'>,
+    actual: Omit<CalendarioServicio, 'fechaFin' | 'cobrarDesde' | 'periodos'>,
     nuevo: ReglaDeCobro
 ): Date | null {
     const cambioCiclo =
@@ -96,6 +118,7 @@ export function proximoVencimientoAlEditar(
             ultimoVencimiento: actual.ultimoVencimiento,
             fechaFin: null,
             cobrarDesde: null,
+            periodos: [],
         });
     }
     if (!actual.proximoVencimiento) return null;
@@ -122,7 +145,7 @@ export function fechasDeCobro(
         let cobro = proximoCobroSinCargo({ ...servicio, fechaFin: null });
         for (let i = 0; i < cantidad && cobro; i++) {
             fechas.add(dateToSqlDateString(cobro));
-            cobro = siguienteCobro(cobro, servicio);
+            cobro = siguienteCobroVigente(cobro, servicio);
         }
     }
     return [...fechas].sort();
@@ -135,25 +158,30 @@ export function hoyEnArgentina(ahora: Date = new Date()): string {
 }
 
 /**
- * Estado a mostrar: pasada su fecha de finalización un servicio está
- * FINALIZADO. Se calcula, no se guarda; el último día todavía es de servicio.
+ * Estado a mostrar de un servicio o gasto fijo. Se calcula, no se guarda:
+ * FINALIZADO pasada su fecha de finalización (el último día todavía cuenta) y
+ * PAUSADO ("Desactivado") durante un período desactivado. En los dos casos el
+ * guardado sigue ACTIVO, para que el cron genere lo anterior que faltaba.
  */
 export function estadoEfectivo(
     estado: EstadoServicio,
     fechaFin: string | null,
-    hoy: string = hoyEnArgentina()
+    hoy: string = hoyEnArgentina(),
+    periodos: PeriodoDesactivado[] = []
 ): EstadoServicio {
-    return fechaFin && fechaFin < hoy ? 'FINALIZADO' : estado;
+    if (fechaFin && fechaFin < hoy) return 'FINALIZADO';
+    return estado === 'ACTIVO' && desactivadoEn(periodos, hoy) ? 'PAUSADO' : estado;
 }
 
 interface EstadoConFechas {
     estado: EstadoServicio;
     fechaFin: string | null;
+    periodos?: PeriodoDesactivado[];
 }
 
 /**
- * ¿Esta edición reactiva el servicio? Sí si estaba pausado o finalizado (a mano
- * o porque pasó su fecha de finalización) y vuelve a quedar activo.
+ * ¿Esta edición lo vuelve a dejar activo? Pasa al cambiar la fecha de
+ * finalización de uno que ya había terminado (si no está además desactivado).
  */
 export function seReactiva(
     actual: EstadoConFechas,
@@ -161,7 +189,7 @@ export function seReactiva(
     hoy: string = hoyEnArgentina()
 ): boolean {
     return (
-        estadoEfectivo(actual.estado, actual.fechaFin, hoy) !== 'ACTIVO' &&
-        estadoEfectivo(nuevo.estado, nuevo.fechaFin, hoy) === 'ACTIVO'
+        estadoEfectivo(actual.estado, actual.fechaFin, hoy, actual.periodos) !== 'ACTIVO' &&
+        estadoEfectivo(nuevo.estado, nuevo.fechaFin, hoy, nuevo.periodos) === 'ACTIVO'
     );
 }

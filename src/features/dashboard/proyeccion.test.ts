@@ -15,6 +15,7 @@ const dia1: CalendarioServicio = {
     ultimoVencimiento: utc('2026-11-01'),
     fechaFin: null,
     cobrarDesde: null,
+    periodos: [],
 };
 
 // Servicio que se cobra el último día de cada mes.

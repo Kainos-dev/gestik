@@ -9,12 +9,16 @@ import {
   CalendarioServicio,
   hoyEnArgentina,
   primerCobro,
+  estadoEfectivo,
   proximoCobroSinCargo,
   proximoVencimientoAlEditar,
   seReactiva,
   siguienteCobro,
 } from "./calendario";
 import type { ResultadoServicio } from "./types";
+import { guardarReactivacion, insertarPeriodo, leerPeriodos } from "@/features/vigencia/db";
+import { desactivadoEn, errorAlDesactivar, errorAlReactivar, type Vigencia } from "@/features/vigencia/periodos";
+import { dateToSqlDateString } from "@/lib/utils";
 
 function revalidarServicios() {
   revalidatePath("/clientes-y-servicios");
@@ -61,8 +65,19 @@ async function bloquearServicio(client: PoolClient, id: string) {
     ultimoVencimiento: cargos[0].ultimo,
     fechaFin: servicio.fecha_fin,
     cobrarDesde: servicio.cobrar_desde,
+    periodos: await leerPeriodos(client, "servicio_id", id),
   };
   return { servicio, calendario };
+}
+
+function vigenciaDe({ servicio, calendario }: NonNullable<Awaited<ReturnType<typeof bloquearServicio>>>, hoy: string): Vigencia {
+  const { fechaFin, periodos } = calendario;
+  return {
+    estado: servicio.estado,
+    estadoEfectivo: estadoEfectivo(servicio.estado, fechaFin, hoy, periodos),
+    fechaFin,
+    periodos,
+  };
 }
 
 export async function crearServicio(data: ServicioInput): Promise<ResultadoServicio> {
@@ -131,16 +146,17 @@ export async function editarServicio(
       }
     }
 
-    // Al reactivar, los períodos en pausa no se cobran: sólo los cobros desde
-    // hoy (inclusive). Si había terminado por su fecha de finalización, antes
-    // se genera lo que le correspondía hasta esa fecha y todavía faltaba.
+    // Al reabrir uno que había terminado por su fecha de finalización, sólo
+    // se cobra desde hoy (inclusive). Antes se genera lo que le correspondía
+    // hasta esa fecha y todavía faltaba.
     const hoy = hoyEnArgentina();
+    const { periodos } = bloqueado.calendario;
     const reactiva = seReactiva(
-      { estado: actual.estado, fechaFin: actual.fecha_fin },
-      { estado: parsed.estado ?? actual.estado, fechaFin: parsed.fechaFin },
+      { estado: actual.estado, fechaFin: actual.fecha_fin, periodos },
+      { estado: parsed.estado ?? actual.estado, fechaFin: parsed.fechaFin, periodos },
       hoy,
     );
-    if (reactiva && actual.estado === "ACTIVO") {
+    if (reactiva) {
       const hasta = new Date();
       let ciclos = 0;
       while (ciclos < MAX_CICLOS_CATCH_UP && (await generarProximoCobro(client, id, { hasta }))) ciclos++;
@@ -201,9 +217,9 @@ export async function editarServicio(
       );
     }
 
-    // Pausar o finalizar nunca borra cargos: se informa cuántos impagos quedan
+    // Finalizar a mano nunca borra cargos: se informa cuántos impagos quedan
     // por vencer, para gestionarlos a mano (ver quitarCargo en cargos/actions.ts).
-    if (actual.estado === "ACTIVO" && parsed.estado && parsed.estado !== "ACTIVO") {
+    if (actual.estado !== "FINALIZADO" && parsed.estado === "FINALIZADO") {
       const { rows } = await client.query(
         `WITH pagado AS (
            SELECT COALESCE(SUM(monto), 0) AS total_pagado FROM pagos WHERE servicio_id = $1
@@ -233,9 +249,83 @@ export async function editarServicio(
   return resultado;
 }
 
+/**
+ * Desactiva el servicio desde "desde" (inclusive, nunca posterior a hoy). Los
+ * cobros de ese día en adelante no se generan ni se proyectan; los anteriores
+ * sí, aunque el cron todavía no los haya generado. No toca ningún cargo: si ya
+ * hay alguno desde esa fecha, sólo se guarda con confirmación.
+ */
+export async function desactivarServicio(
+  id: string,
+  desde: string,
+  conservarCargosPosteriores = false,
+): Promise<ResultadoServicio> {
+  const resultado = await enTransaccion(async (client): Promise<ResultadoServicio> => {
+    const bloqueado = await bloquearServicio(client, id);
+    if (!bloqueado) return { ok: false, error: "El servicio ya no existe" };
+    const hoy = hoyEnArgentina();
+    const error = errorAlDesactivar(vigenciaDe(bloqueado, hoy), desde, hoy);
+    if (error) return { ok: false, error };
+
+    if (!conservarCargosPosteriores) {
+      const { rows } = await client.query(
+        `SELECT id, to_char(vencimiento AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS vencimiento, monto, moneda
+         FROM cargos
+         WHERE servicio_id = $1 AND (vencimiento AT TIME ZONE 'UTC')::date >= $2::date
+         ORDER BY cargos.vencimiento`,
+        [id, desde],
+      );
+      if (rows.length > 0) {
+        return {
+          ok: false,
+          error: "Hay cargos ya generados desde la fecha de desactivación",
+          cargosPosteriores: rows.map((r) => ({ ...r, monto: Number(r.monto) })),
+        };
+      }
+    }
+
+    await insertarPeriodo(client, "servicio_id", id, { desde, hasta: null });
+    return { ok: true };
+  });
+
+  if (resultado.ok) revalidarServicios();
+  return resultado;
+}
+
+/**
+ * Reactiva el servicio desde "fecha" (puede ser futura). La programación no
+ * cambia: el próximo cobro es el primero que caiga en esa fecha o después. Si
+ * la reactivación todavía no llegó, cambia su fecha.
+ */
+export async function reactivarServicio(id: string, fecha: string): Promise<ResultadoServicio> {
+  const resultado = await enTransaccion(async (client): Promise<ResultadoServicio> => {
+    const bloqueado = await bloquearServicio(client, id);
+    if (!bloqueado) return { ok: false, error: "El servicio ya no existe" };
+    const hoy = hoyEnArgentina();
+    const error = errorAlReactivar(vigenciaDe(bloqueado, hoy), fecha, hoy);
+    if (error) return { ok: false, error };
+
+    const { calendario } = bloqueado;
+    const pendiente = proximoCobroSinCargo({ ...calendario, fechaFin: null });
+    await guardarReactivacion(client, "servicio_id", id, {
+      periodos: calendario.periodos,
+      fecha,
+      hoy,
+      primeraSinGenerar: pendiente && dateToSqlDateString(pendiente),
+    });
+    await client.query(`UPDATE servicios SET estado = 'ACTIVO', updated_at = now() WHERE id = $1`, [id]);
+    return { ok: true };
+  });
+
+  if (resultado.ok) revalidarServicios();
+  return resultado;
+}
+
 // Genera el cargo del próximo cobro que todavía no lo tiene y avanza
 // proximo_vencimiento. Devuelve false si no corresponde generar ninguno: el
-// servicio no está activo, terminó, o el cobro es posterior a "hasta".
+// servicio no está activo, terminó, o el cobro es posterior a "hasta". Uno
+// desactivado sólo recibe, con "hasta" (cron), los cobros anteriores que
+// faltaban; a mano no se renueva.
 // Compartido entre la renovación manual y la automática.
 async function generarProximoCobro(
   client: PoolClient,
@@ -245,6 +335,7 @@ async function generarProximoCobro(
   const bloqueado = await bloquearServicio(client, servicioId);
   if (!bloqueado || bloqueado.servicio.estado !== "ACTIVO") return false;
   const { servicio, calendario } = bloqueado;
+  if (!hasta && desactivadoEn(calendario.periodos, hoyEnArgentina())) return false;
 
   const cobro = proximoCobroSinCargo(calendario);
   if (!cobro || (hasta && cobro > hasta)) return false;

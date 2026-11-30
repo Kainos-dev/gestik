@@ -1,6 +1,7 @@
 // src/features/servicios/types.ts
 import { Moneda } from "@/lib/moneda";
-import { estadoEfectivo, proximoCobroSinCargo } from "./calendario";
+import type { PeriodoDesactivado } from "@/features/vigencia/periodos";
+import { estadoEfectivo, hoyEnArgentina, proximoCobroSinCargo } from "./calendario";
 
 export type TipoServicio =
   | "DESARROLLO_WEB"
@@ -27,10 +28,11 @@ export interface CargoPosterior {
 
 export type ResultadoServicio =
   // cargosConservados: cargos impagos que todavía no vencieron y quedaron
-  // al pausar o finalizar (nunca se borran solos).
+  // al finalizarlo a mano (nunca se borran solos).
   | { ok: true; cargosConservados?: number }
   // cargosPosteriores: cargos ya generados que vencen después de la fecha de
-  // finalización elegida. Hay que confirmar, y se conservan igual.
+  // finalización elegida, o desde la de desactivación. Hay que confirmar, y se
+  // conservan igual.
   | { ok: false; error: string; cargosPosteriores?: CargoPosterior[] };
 
 export interface Servicio {
@@ -47,9 +49,10 @@ export interface Servicio {
   proximoVencimiento: Date | null;
   venceFinDeMes: boolean; // se cobra el último día de cada mes (ver calcularProximoVencimiento)
   fechaFin: string | null; // "YYYY-MM-DD": último día de servicio, inclusive (null = sin finalización)
-  cobrarDesde: string | null; // "YYYY-MM-DD": última reactivación (ver calendario.ts)
+  cobrarDesde: string | null; // "YYYY-MM-DD" (ver calendario.ts)
+  periodos: PeriodoDesactivado[]; // cuándo estuvo desactivado, del más viejo al más nuevo
   estado: EstadoServicio; // lo guardado
-  estadoEfectivo: EstadoServicio; // lo que se muestra: FINALIZADO si ya pasó fechaFin
+  estadoEfectivo: EstadoServicio; // lo que se muestra (ver estadoEfectivo en calendario.ts)
   ultimoVencimiento: Date | null; // el más nuevo entre sus cargos
   proximoCobro: Date | null; // próximo cobro sin cargo (ver proximoCobroSinCargo)
   vencimientosConCargo: string[]; // "YYYY-MM-DD" de los cargos que ya existen
@@ -72,6 +75,7 @@ export function mapServicio(row: {
   vence_fin_de_mes: boolean;
   fecha_fin: string | null; // siempre fecha_fin::text (pg lee un date en hora local)
   cobrar_desde: string | null; // siempre cobrar_desde::text
+  periodos: PeriodoDesactivado[];
   ultimo_vencimiento: Date | null;
   vencimientos: string[];
   estado: EstadoServicio;
@@ -93,8 +97,9 @@ export function mapServicio(row: {
     venceFinDeMes: row.vence_fin_de_mes,
     fechaFin: row.fecha_fin,
     cobrarDesde: row.cobrar_desde,
+    periodos: row.periodos,
     estado: row.estado,
-    estadoEfectivo: estadoEfectivo(row.estado, row.fecha_fin),
+    estadoEfectivo: estadoEfectivo(row.estado, row.fecha_fin, hoyEnArgentina(), row.periodos),
     ultimoVencimiento: row.ultimo_vencimiento,
     proximoCobro: proximoCobroSinCargo({
       fechaInicio: row.fecha_inicio,
@@ -104,6 +109,7 @@ export function mapServicio(row: {
       ultimoVencimiento: row.ultimo_vencimiento,
       fechaFin: row.fecha_fin,
       cobrarDesde: row.cobrar_desde,
+      periodos: row.periodos,
     }),
     vencimientosConCargo: row.vencimientos,
     createdAt: row.created_at,

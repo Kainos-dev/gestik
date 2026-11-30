@@ -15,7 +15,14 @@ const gasto = (p: Partial<GastoFijo>): GastoFijo => ({
     fechaInicio: new Date('2026-08-01T00:00:00Z'),
     proximoVencimiento: new Date('2026-12-01T00:00:00Z'),
     fechaFin: null,
+    periodos: [],
+    cuotas: null,
+    montoTotal: null,
+    cuotasPagadas: 0,
+    totalPagado: 0,
+    cuotasAnuladas: 0,
     estado: 'ACTIVO',
+    estadoEfectivo: 'ACTIVO',
     notas: null,
     createdAt: new Date(),
     updatedAt: new Date(),
@@ -83,6 +90,33 @@ describe('calcularGastosFijosDelMes', () => {
         expect(r.totalMensualArs).toBe(34727);
         expect(r.usdSinConvertir).toBe(20);
         expect(r.mensuales.find((g) => g.gastoFijo.nombre === 'Claude')!.montoArs).toBeNull();
+    });
+
+    it('desactivado: cuenta hasta su último pago y desde el primero después de reactivarlo', () => {
+        const cuenta = (p: Partial<GastoFijo>, m: number) =>
+            calcularGastosFijosDelMes([gasto(p)], new Date(Date.UTC(2027, m - 1, 1)), null).mensuales.length === 1;
+        const mensual = { fechaInicio: new Date('2026-12-01T00:00:00Z'), proximoVencimiento: new Date('2027-02-01T00:00:00Z') };
+        const abierto = { ...mensual, periodos: [{ desde: '2027-01-15', hasta: null }] };
+        expect([1, 2, 12].map((m) => cuenta(abierto, m))).toEqual([true, false, false]);
+        const cerrado = { ...mensual, periodos: [{ desde: '2027-01-15', hasta: '2027-03-01' }] };
+        expect([1, 2, 3].map((m) => cuenta(cerrado, m))).toEqual([true, false, true]);
+
+        const anual = { ...mensual, frecuencia: 'ANUAL' as const, proximoVencimiento: new Date('2027-12-01T00:00:00Z') };
+        const anuales = (periodos: GastoFijo['periodos']) =>
+            calcularGastosFijosDelMes([gasto({ ...anual, periodos })], new Date(Date.UTC(2027, 1, 1)), null).anuales.length;
+        expect(anuales([{ desde: '2027-01-15', hasta: null }])).toBe(0);
+        expect(anuales([{ desde: '2027-01-15', hasta: '2027-03-01' }])).toBe(1);
+    });
+
+    it('de un plan cuenta la cuota exacta del mes, sólo entre la primera y la última', () => {
+        const plan = gasto({
+            monto: 33.33, montoTotal: 100, cuotas: 3, fechaFin: '2027-02-10',
+            fechaInicio: new Date('2026-12-10T00:00:00Z'), proximoVencimiento: new Date('2026-12-10T00:00:00Z'),
+        });
+        const total = (anio: number, m: number) =>
+            calcularGastosFijosDelMes([plan], new Date(Date.UTC(anio, m - 1, 1)), null).totalMensualArs;
+        expect([total(2026, 11), total(2026, 12), total(2027, 1), total(2027, 2), total(2027, 3)])
+            .toEqual([0, 33.34, 33.33, 33.33, 0]);
     });
 
     it('un gasto que empieza en enero recién cuenta en enero', () => {

@@ -4,6 +4,7 @@ import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import { Card, CardContent } from '@/components/ui/card';
 import { formatCurrency } from '@/lib/moneda';
 import { FRECUENCIA_GASTO_LABELS } from '@/lib/constants';
+import { numeroDeCuota } from '../cuotas';
 
 // "26/11 08:59" en hora argentina (igual en el servidor de Vercel, que corre en UTC).
 function fechaHoraArgentina(iso: string): string {
@@ -24,7 +25,7 @@ export function textoCotizacionArq(c: CotizacionCripto): string {
 
 // USD de los gastos fijos anuales que no se pudieron pasar a pesos (sin cotización).
 function usdAnualesSinConvertir(delMes: GastosFijosDelMes): number {
-    const total = delMes.anuales.filter((g) => g.montoArs === null).reduce((s, g) => s + g.gastoFijo.monto, 0);
+    const total = delMes.anuales.filter((g) => g.montoArs === null).reduce((s, g) => s + g.monto, 0);
     return Math.round(total * 100) / 100;
 }
 
@@ -146,14 +147,19 @@ export function DetalleGastosFijos({
                     </tr>
                 </thead>
                 <tbody>
-                    {filas.map(({ gastoFijo: g, montoArs }) => (
+                    {filas.map(({ gastoFijo: g, monto, montoArs }) => (
                         <tr key={g.id} className="border-b last:border-0">
                             <td className="py-2">{g.nombre}</td>
                             <td className="py-2 text-muted-foreground">
                                 {FRECUENCIA_GASTO_LABELS[g.frecuencia]}
+                                {g.cuotas !== null && (
+                                    <p className="text-xs">
+                                        Cuota {numeroDeCuota(g.fechaInicio, delMes.mes)} de {g.cuotas}
+                                    </p>
+                                )}
                                 {g.frecuencia === 'ANUAL' && <p className="text-xs">no suma al total mensual</p>}
                             </td>
-                            <td className="py-2 text-right whitespace-nowrap">{formatCurrency(g.monto, g.moneda)}</td>
+                            <td className="py-2 text-right whitespace-nowrap">{formatCurrency(monto, g.moneda)}</td>
                             <td className="py-2 text-right whitespace-nowrap font-medium">
                                 {montoArs !== null ? (
                                     <>

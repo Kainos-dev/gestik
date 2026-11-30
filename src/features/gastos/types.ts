@@ -1,5 +1,7 @@
 // src/features/gastos/types.ts
 import { Moneda } from '@/lib/moneda';
+import { estadoEfectivo, hoyEnArgentina } from '@/features/services/calendario';
+import type { PeriodoDesactivado } from '@/features/vigencia/periodos';
 import { ORIGENES_FONDOS } from './schema';
 
 export type OrigenFondos = (typeof ORIGENES_FONDOS)[number];
@@ -31,13 +33,23 @@ export interface GastoFijo {
     fechaInicio: Date;
     proximoVencimiento: Date | null;
     fechaFin: string | null; // "YYYY-MM-DD", último día (inclusive); null = sin finalización
-    estado: EstadoGastoFijo;
+    periodos: PeriodoDesactivado[]; // cuándo estuvo desactivado, del más viejo al más nuevo
+    // Plan de cuotas (null = gasto fijo común). fechaInicio es la primera cuota,
+    // fechaFin la última, y monto el de las cuotas sin centavos de más: el
+    // importe exacto de cada una sale de montoDelPago (cuotas.ts).
+    cuotas: number | null;
+    montoTotal: number | null;
+    cuotasPagadas: number; // registradas y vigentes
+    totalPagado: number; // lo que suman (cambia si se corrige el importe de alguna)
+    cuotasAnuladas: number; // registradas y después anuladas: no se generan de nuevo
+    estado: EstadoGastoFijo; // lo guardado
+    estadoEfectivo: EstadoGastoFijo; // lo que se muestra (ver estadoEfectivo en services/calendario.ts)
     notas: string | null;
     createdAt: Date;
     updatedAt: Date;
 }
 
-// Gasto ya registrado con fecha posterior a la finalización elegida
+// Gasto ya registrado después de la finalización elegida, o desde la desactivación
 export interface GastoPosterior {
     id: string;
     fecha: string; // "YYYY-MM-DD"
@@ -48,7 +60,9 @@ export interface GastoPosterior {
 export type ResultadoGastoFijo =
     | { ok: true }
     // gastosPosteriores: hay que confirmar, y se conservan igual.
-    | { ok: false; error: string; gastosPosteriores?: GastoPosterior[] };
+    // cuotasVencidas: cuotas del plan con fecha de hoy o anterior, que el cron
+    // va a registrar. También hay que confirmarlas.
+    | { ok: false; error: string; gastosPosteriores?: GastoPosterior[]; cuotasVencidas?: string[] };
 
 export function mapGastoFijo(row: {
     id: GastoFijo['id'];
@@ -61,6 +75,12 @@ export function mapGastoFijo(row: {
     fecha_inicio: GastoFijo['fechaInicio'];
     proximo_vencimiento: GastoFijo['proximoVencimiento'];
     fecha_fin: GastoFijo['fechaFin'];
+    periodos: GastoFijo['periodos'];
+    cuotas: GastoFijo['cuotas'];
+    monto_total: string | null;
+    cuotas_pagadas: number;
+    total_pagado: string;
+    cuotas_anuladas: number;
     estado: GastoFijo['estado'];
     notas: GastoFijo['notas'];
     created_at: GastoFijo['createdAt'];
@@ -77,7 +97,14 @@ export function mapGastoFijo(row: {
         fechaInicio: row.fecha_inicio,
         proximoVencimiento: row.proximo_vencimiento,
         fechaFin: row.fecha_fin,
+        periodos: row.periodos,
+        cuotas: row.cuotas,
+        montoTotal: row.monto_total === null ? null : Number(row.monto_total),
+        cuotasPagadas: row.cuotas_pagadas,
+        totalPagado: Number(row.total_pagado),
+        cuotasAnuladas: row.cuotas_anuladas,
         estado: row.estado,
+        estadoEfectivo: estadoEfectivo(row.estado, row.fecha_fin, hoyEnArgentina(), row.periodos),
         notas: row.notas,
         createdAt: row.created_at,
         updatedAt: row.updated_at,

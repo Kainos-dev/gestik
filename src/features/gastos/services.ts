@@ -1,13 +1,14 @@
 // src/features/gastos/services.ts
 import { EstadoGastoFijo, EstadoPagoGastoFijo, GastoFijo } from './types';
-import { quedanPagosDesde } from './calendario';
+import { cuentaEnMes } from './calendario';
+import { montoDelPago } from './cuotas';
 import { MONEDAS, Moneda } from '@/lib/moneda';
 
 /**
  * Estado de pago calculado (no persistido) a partir de "proximoVencimiento":
  * mismo criterio que calcularEstadoCargo en cargos/services.ts — VENCIDO
  * cuando ya pasó la fecha. Devuelve null si el gasto fijo no está ACTIVO
- * (uno pausado o finalizado no tiene sentido marcarlo como atrasado).
+ * (uno desactivado o finalizado no tiene sentido marcarlo como atrasado).
  */
 export function calcularEstadoPagoGastoFijo(
     estado: EstadoGastoFijo,
@@ -37,7 +38,7 @@ export interface TotalPorMoneda {
     total: number;
 }
 
-export function calcularTotalPorMoneda(gastosFijos: GastoFijo[]): TotalPorMoneda[] {
+export function calcularTotalPorMoneda(gastosFijos: { moneda: Moneda; monto: number }[]): TotalPorMoneda[] {
     const totales = new Map<Moneda, number>();
     for (const gastoFijo of gastosFijos) {
         totales.set(gastoFijo.moneda, (totales.get(gastoFijo.moneda) ?? 0) + gastoFijo.monto);
@@ -66,12 +67,14 @@ export function calcularTotalesGastosFijosActivos(gastosFijos: GastoFijo[]): {
 
 export interface GastoFijoEnPesos {
     gastoFijo: GastoFijo;
+    monto: number; // lo que se paga, en su moneda (la cuota del mes si es un plan)
     // Equivalente en pesos: el monto si es ARS, monto × dólar cripto venta si es USD.
     // null = gasto en USD y no hay cotización: no se inventa un valor.
     montoArs: number | null;
 }
 
 export interface GastosFijosDelMes {
+    mes: Date; // primer día, en UTC
     mensuales: GastoFijoEnPesos[]; // MENSUAL y MENSUAL_30_DIAS: se pagan una vez por mes
     anuales: GastoFijoEnPesos[]; // aparte, para no inflar el total mensual
     totalMensualArs: number; // suma de los mensuales con equivalente en pesos
@@ -87,9 +90,9 @@ export function equivalenteEnPesos(monto: number, moneda: Moneda, pesosPorDolar:
 }
 
 /**
- * Gastos fijos que corresponden al mes de "mes" (en UTC): ACTIVOS y que ya
- * empezaron antes de que termine ese mes y, si tienen fecha de finalización,
- * con algún pago desde ese mes hasta ella (ver quedanPagosDesde). Los USD se pasan a pesos con
+ * Gastos fijos que corresponden al mes de "mes" (en UTC): los que ya
+ * empezaron, no terminaron y no están desactivados en su pago de ese mes (ver
+ * cuentaEnMes). De un plan cuenta sólo la cuota del mes. Los USD se pasan a pesos con
  * "pesosPorDolar" (el dólar cripto venta, costo aproximado de comprarlos en ARQ —
  * ver src/lib/cotizacion-cripto.ts): es un ESTIMADO que se recalcula con
  * cada cotización nueva, sin tocar el monto original en USD ni los gastos ya
@@ -101,24 +104,23 @@ export function calcularGastosFijosDelMes(
     pesosPorDolar: number | null
 ): GastosFijosDelMes {
     const inicioMes = new Date(Date.UTC(mes.getUTCFullYear(), mes.getUTCMonth(), 1));
-    const inicioMesSiguiente = Date.UTC(mes.getUTCFullYear(), mes.getUTCMonth() + 1, 1);
-    const vigentes = gastosFijos.filter(
-        (g) =>
-            g.estado === 'ACTIVO' &&
-            new Date(g.fechaInicio).getTime() < inicioMesSiguiente &&
-            quedanPagosDesde(g, inicioMes)
-    );
-    const enPesos = (g: GastoFijo): GastoFijoEnPesos => ({ gastoFijo: g, montoArs: equivalenteEnPesos(g.monto, g.moneda, pesosPorDolar) });
+    // Sobre el estado guardado: las desactivaciones las aplica cuentaEnMes.
+    const vigentes = gastosFijos.filter((g) => g.estado === 'ACTIVO' && cuentaEnMes(g, inicioMes));
+    const enPesos = (g: GastoFijo): GastoFijoEnPesos => {
+        const monto = montoDelPago(g, inicioMes);
+        return { gastoFijo: g, monto, montoArs: equivalenteEnPesos(monto, g.moneda, pesosPorDolar) };
+    };
 
     const mensuales = vigentes.filter((g) => g.frecuencia !== 'ANUAL').map(enPesos);
     const anuales = vigentes.filter((g) => g.frecuencia === 'ANUAL').map(enPesos);
     const centavos = (n: number) => Math.round(n * 100) / 100;
 
     return {
+        mes: inicioMes,
         mensuales,
         anuales,
         totalMensualArs: centavos(mensuales.reduce((s, g) => s + (g.montoArs ?? 0), 0)),
-        usdSinConvertir: centavos(mensuales.filter((g) => g.montoArs === null).reduce((s, g) => s + g.gastoFijo.monto, 0)),
-        porMoneda: calcularTotalPorMoneda(mensuales.map((g) => g.gastoFijo)),
+        usdSinConvertir: centavos(mensuales.filter((g) => g.montoArs === null).reduce((s, g) => s + g.monto, 0)),
+        porMoneda: calcularTotalPorMoneda(mensuales.map((g) => ({ moneda: g.gastoFijo.moneda, monto: g.monto }))),
     };
 }

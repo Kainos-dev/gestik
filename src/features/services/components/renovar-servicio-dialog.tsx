@@ -23,7 +23,7 @@ export function RenovarServicioDialog({ servicio }: { servicio: Servicio }) {
     const [precio, setPrecio] = useState(String(servicio.precio));
     const [isPending, startTransition] = useTransition();
 
-    // Sin próximo cobro (único, o termina antes) o pausado/finalizado: no se renueva
+    // Sin próximo cobro (único, o termina antes) o desactivado/finalizado: no se renueva
     if (!servicio.proximoCobro || servicio.estadoEfectivo !== 'ACTIVO') return null;
 
     function handleOpenChange(next: boolean) {
