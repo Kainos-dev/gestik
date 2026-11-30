@@ -53,7 +53,7 @@ export function ClienteForm({ cliente, onSuccess }: ClienteFormProps) {
         handleSubmit,
         control,
         formState: { errors },
-    } = useForm<ClienteFormInput, any, ClienteFormValues>({
+    } = useForm<ClienteFormInput, unknown, ClienteFormValues>({
         resolver: zodResolver(ClienteFormSchema),
         defaultValues: {
             nombre: cliente?.nombre ?? '',
@@ -78,8 +78,7 @@ export function ClienteForm({ cliente, onSuccess }: ClienteFormProps) {
                     toast.success('Cliente actualizado');
                 } else {
                     // en alta, estado no se manda (nace ACTIVO por default en la DB)
-                    const { estado, ...dataAlta } = data;
-                    await crearCliente(dataAlta);
+                    await crearCliente(data);
                     toast.success('Cliente creado');
                 }
                 router.refresh();

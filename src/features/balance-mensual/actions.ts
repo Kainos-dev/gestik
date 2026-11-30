@@ -1,6 +1,7 @@
 // src/features/balance-mensual/actions.ts
 'use server';
 
+import { zImporte } from '@/lib/importe';
 import { pool } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
 import {
@@ -90,18 +91,56 @@ export async function renovarRepartosMensuales() {
     return { generados, pendientesRestantes: pendientes.length - generados };
 }
 
-// Ingreso o retiro manual de "Plata disponible en cuenta" o de "Caja de
-// ahorro": plata que entra o sale por fuera de lo que el sistema ya registra
-// (pagos, gastos, reposiciones de deuda). La caja de ahorro se carga sólo así.
 export async function registrarMovimientoCuenta(data: MovimientoCuentaInput) {
-    const parsed = MovimientoCuentaSchema.parse(data);
+    const mov = MovimientoCuentaSchema.parse(data);
+    const monto = zImporte({ decimales: mov.moneda === 'USDC' ? 6 : 2 }).parse(mov.monto);
+    const fecha = dateToSqlDateString(mov.fecha);
 
-    await pool.query(
-        `INSERT INTO movimientos_cuenta (tipo, cuenta, fecha, monto, descripcion) VALUES ($1, $2, $3, $4, $5)`,
-        [parsed.tipo, parsed.cuenta, parsed.fecha, parsed.monto, parsed.descripcion || null]
-    );
+    if (mov.tipo === 'TRANSFERENCIA') {
+        if (!mov.operacionId) return { ok: false, error: 'Volvé a abrir el formulario de transferencia.' };
+        const { rows: [resultado] } = await pool.query(
+            `WITH cuentas AS (
+                SELECT
+                    ($2::origen_fondos::text = 'ARQ' OR EXISTS (
+                        SELECT 1 FROM movimientos_cuenta
+                        WHERE cuenta = $2 AND tipo = 'SALDO_INICIAL'
+                        HAVING MAX(fecha) <= $4::date
+                    )) AND
+                    ($3::origen_fondos::text = 'ARQ' OR EXISTS (
+                        SELECT 1 FROM movimientos_cuenta
+                        WHERE cuenta = $3 AND tipo = 'SALDO_INICIAL'
+                        HAVING MAX(fecha) <= $4::date
+                    )) AS habilitadas
+             ), registrada AS (
+                INSERT INTO transferencias_cuenta (id, origen, destino, fecha, monto, descripcion)
+                SELECT $1, $2, $3, $4, $5, $6 FROM cuentas WHERE habilitadas
+                ON CONFLICT (id) DO NOTHING RETURNING id
+             )
+             SELECT habilitadas, EXISTS (SELECT 1 FROM registrada) AS insertada FROM cuentas`,
+            [mov.operacionId, mov.cuenta, mov.destino, fecha, monto, mov.descripcion || null]
+        );
+        if (!resultado.habilitadas) {
+            return { ok: false, error: 'La fecha tiene que ser igual o posterior al saldo inicial de ambas cuentas.' };
+        }
+        if (!resultado.insertada) {
+            const { rowCount } = await pool.query(
+                `SELECT id FROM transferencias_cuenta WHERE id = $1 AND origen = $2 AND destino = $3
+                   AND fecha = $4 AND monto = $5 AND descripcion IS NOT DISTINCT FROM $6::text`,
+                [mov.operacionId, mov.cuenta, mov.destino, fecha, monto, mov.descripcion || null]
+            );
+            if (!rowCount) return { ok: false, error: 'La operación ya se usó para otra transferencia.' };
+        }
+    } else {
+        await pool.query(
+            `INSERT INTO movimientos_cuenta (id, tipo, cuenta, fecha, monto, descripcion, moneda)
+             VALUES (COALESCE($1::text, gen_random_uuid()::text), $2, $3, $4, $5, $6, $7)
+             ON CONFLICT (id) DO NOTHING`,
+            [mov.operacionId ?? null, mov.tipo, mov.cuenta, fecha, monto, mov.descripcion || null, mov.moneda]
+        );
+    }
 
     revalidatePath('/dashboard');
+    return { ok: true };
 }
 
 // ─── Porcentaje de sueldos ──────────────────────────────────────────────────

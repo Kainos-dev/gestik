@@ -1,5 +1,5 @@
 // src/app/(dashboard)/gastos/page.tsx
-import { getGastosFijos, getGastos } from '@/features/gastos/queries';
+import { getGastosFijos, getGastos, getGastosAnulados } from '@/features/gastos/queries';
 import {
     getDeudas,
     getIntegrantes,
@@ -21,10 +21,11 @@ import { IntegrantesManagerDialog } from '@/features/deudas/components/integrant
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 export default async function GastosPage() {
-    const [gastosFijos, gastos, deudas, integrantes, integrantesActivos, reposicionesPorDeuda, totalesDeudas, cotizacion] =
+    const [gastosFijos, gastos, gastosAnulados, deudas, integrantes, integrantesActivos, reposicionesPorDeuda, totalesDeudas, cotizacion] =
         await Promise.all([
             getGastosFijos(),
             getGastos(),
+            getGastosAnulados(),
             getDeudas(),
             getIntegrantes(),
             getIntegrantesActivos(),
@@ -73,7 +74,7 @@ export default async function GastosPage() {
                 </TabsContent>
 
                 <TabsContent value="registro" className="space-y-4 pt-4">
-                    <GastosTable gastos={gastos} acciones={<NuevoGastoDialog />} />
+                    <GastosTable gastos={gastos} anulados={gastosAnulados} acciones={<NuevoGastoDialog />} />
                 </TabsContent>
             </Tabs>
         </div>

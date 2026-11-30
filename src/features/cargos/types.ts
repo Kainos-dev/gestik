@@ -21,7 +21,23 @@ export interface Cargo {
     updatedAt: Date;
 }
 
-export function mapCargo(row: any): Cargo {
+export function mapCargo(row: {
+    id: Cargo['id'];
+    cliente_id: Cargo['clienteId'];
+    cliente_nombre?: Cargo['clienteNombre'] | null;
+    cliente_color?: Cargo['clienteColor'] | null;
+    servicio_id: Cargo['servicioId'];
+    servicio_tipo?: Cargo['servicioTipo'] | null;
+    servicio_nombre_personalizado?: Cargo['servicioNombrePersonalizado'] | null;
+    periodo: Cargo['periodo'];
+    vencimiento: Cargo['vencimiento'];
+    monto: string;
+    moneda: Cargo['moneda'];
+    monto_cubierto: string;
+    notas: Cargo['notas'];
+    created_at: Cargo['createdAt'];
+    updated_at: Cargo['updatedAt'];
+}): Cargo {
     return {
         id: row.id,
         clienteId: row.cliente_id,

@@ -76,7 +76,7 @@ export function DeudaForm({ deuda, integrantes, onSuccess }: DeudaFormProps) {
     return (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <div className="space-y-1.5">
-                <Label htmlFor="integranteId">Quién puso la plata *</Label>
+                <Label htmlFor="integranteId">Quién aportó el dinero *</Label>
                 <Controller
                     name="integranteId"
                     control={control}

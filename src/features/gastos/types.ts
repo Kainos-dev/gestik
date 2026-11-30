@@ -27,6 +27,7 @@ export interface GastoFijo {
     monto: number;
     moneda: Moneda;
     frecuencia: FrecuenciaGasto;
+    origenFondos: OrigenFondos;
     fechaInicio: Date;
     proximoVencimiento: Date | null;
     estado: EstadoGastoFijo;
@@ -35,7 +36,21 @@ export interface GastoFijo {
     updatedAt: Date;
 }
 
-export function mapGastoFijo(row: any): GastoFijo {
+export function mapGastoFijo(row: {
+    id: GastoFijo['id'];
+    nombre: GastoFijo['nombre'];
+    categoria: GastoFijo['categoria'];
+    monto: string;
+    moneda: GastoFijo['moneda'];
+    frecuencia: GastoFijo['frecuencia'];
+    origen_fondos: GastoFijo['origenFondos'];
+    fecha_inicio: GastoFijo['fechaInicio'];
+    proximo_vencimiento: GastoFijo['proximoVencimiento'];
+    estado: GastoFijo['estado'];
+    notas: GastoFijo['notas'];
+    created_at: GastoFijo['createdAt'];
+    updated_at: GastoFijo['updatedAt'];
+}): GastoFijo {
     return {
         id: row.id,
         nombre: row.nombre,
@@ -43,6 +58,7 @@ export function mapGastoFijo(row: any): GastoFijo {
         monto: Number(row.monto),
         moneda: row.moneda,
         frecuencia: row.frecuencia,
+        origenFondos: row.origen_fondos,
         fechaInicio: row.fecha_inicio,
         proximoVencimiento: row.proximo_vencimiento,
         estado: row.estado,
@@ -69,7 +85,20 @@ export interface Gasto {
     updatedAt: Date;
 }
 
-export function mapGasto(row: any): Gasto {
+export function mapGasto(row: {
+    id: Gasto['id'];
+    gasto_fijo_id: Gasto['gastoFijoId'];
+    gasto_fijo_nombre?: Gasto['gastoFijoNombre'] | null;
+    categoria: Gasto['categoria'];
+    descripcion: Gasto['descripcion'];
+    monto: string;
+    moneda: Gasto['moneda'];
+    fecha: Gasto['fecha'];
+    origen_fondos: Gasto['origenFondos'];
+    notas: Gasto['notas'];
+    created_at: Gasto['createdAt'];
+    updated_at: Gasto['updatedAt'];
+}): Gasto {
     return {
         id: row.id,
         gastoFijoId: row.gasto_fijo_id,
@@ -84,4 +113,10 @@ export function mapGasto(row: any): Gasto {
         createdAt: row.created_at,
         updatedAt: row.updated_at,
     };
+}
+
+export interface GastoAnulado extends Gasto {
+    registroAnuladoId: string;
+    motivo: string;
+    anuladoAt: Date;
 }

@@ -3,7 +3,7 @@ import { MovimientoSaldo, RepartoMensual } from '../types';
 import type { SaldoEnPesos } from '../queries';
 import type { PorcentajeSueldo } from '../services';
 import { KpiDetalleCard } from '@/features/dashboard/components/kpi-detalle-card';
-import { GastosFijosDelMes } from '@/features/gastos/services';
+import { equivalenteEnPesos, GastosFijosDelMes } from '@/features/gastos/services';
 import { DetalleGastosFijos } from '@/features/gastos/components/gastos-fijos-total';
 import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import { formatCurrency } from '@/lib/moneda';
@@ -12,9 +12,12 @@ import { TarjetaSaldo } from './tarjeta-saldo';
 import { AccionesCuenta } from './movimiento-cuenta-dialog';
 import { TarjetaSueldos } from './tarjeta-sueldos';
 
-// Historial (modal) de "Plata disponible en cuenta" / "Caja de ahorro":
-// fecha, nombre del movimiento, cuánto entró o salió y en cuánto dejó la
-// cuenta (ver getMovimientosCuenta/getMovimientosAhorro en queries.ts).
+const formatoUsdc = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 6 });
+
+function formatearSaldo(monto: number, moneda: MovimientoSaldo['monedaSaldo']) {
+    return moneda === 'USDC' ? `${formatoUsdc.format(monto)} USDC` : formatCurrency(monto, moneda);
+}
+
 function MovimientosTabla({ movimientos }: { movimientos: MovimientoSaldo[] }) {
     if (movimientos.length === 0) {
         return <p className="text-sm text-muted-foreground">Todavía no hay movimientos.</p>;
@@ -49,7 +52,7 @@ function MovimientosTabla({ movimientos }: { movimientos: MovimientoSaldo[] }) {
                             ) : (
                                 <>
                                     {m.monto >= 0 ? '+' : ''}
-                                    {formatCurrency(m.monto, 'ARS')}
+                                    {formatearSaldo(m.monto, m.monedaSaldo)}
                                 </>
                             )}
                             {/* Pagado en dólares: cuánto fue y con qué blue venta se pasó a pesos. */}
@@ -61,7 +64,7 @@ function MovimientosTabla({ movimientos }: { movimientos: MovimientoSaldo[] }) {
                             )}
                         </td>
                         <td className="py-2 text-right font-medium whitespace-nowrap">
-                            {formatCurrency(m.saldo, 'ARS')}
+                            {formatearSaldo(m.saldo, m.monedaSaldo)}
                         </td>
                     </tr>
                 ))}
@@ -74,7 +77,8 @@ const TIPO_MOVIMIENTO_LABELS: Record<MovimientoSaldo['tipo'], string> = {
     SALDO_INICIAL: 'Saldo inicial',
     INGRESO: 'Ingreso manual',
     RETIRO: 'Retiro manual',
-    PAGO: 'Pago de cliente',
+    TRANSFERENCIA: 'Transferencia entre cuentas',
+    PAGO: 'Ingreso de cliente',
     GASTO_FIJO: 'Gasto fijo',
     GASTO: 'Gasto suelto',
     REPOSICION_DEUDA: 'Reposición de deuda',
@@ -111,7 +115,7 @@ function UltimosMovimientosCompactos({ movimientos }: { movimientos: MovimientoS
                             >
                                 {m.monto === null
                                     ? 'Sin cotización'
-                                    : `${m.monto >= 0 ? '+' : ''}${formatCurrency(m.monto, 'ARS')}`}
+                                    : `${m.monto >= 0 ? '+' : ''}${formatearSaldo(m.monto, m.monedaSaldo)}`}
                             </span>
                         </li>
                     ))}
@@ -121,10 +125,10 @@ function UltimosMovimientosCompactos({ movimientos }: { movimientos: MovimientoS
     );
 }
 
-function ValorSaldo({ saldo }: { saldo: SaldoEnPesos | null }) {
+function ValorSaldo({ saldo, compacto }: { saldo: SaldoEnPesos | null; compacto?: boolean }) {
     return (
         <>
-            <p className="text-3xl font-semibold lg:text-[clamp(2.25rem,5vh,3.75rem)]">
+            <p className={cn("text-3xl font-semibold", !compacto && "lg:text-[clamp(2.25rem,5vh,3.75rem)]")}>
                 {saldo !== null ? formatCurrency(saldo.total, 'ARS') : '—'}
             </p>
             {saldo?.faltaCotizacion && (
@@ -138,72 +142,72 @@ function ValorSaldo({ saldo }: { saldo: SaldoEnPesos | null }) {
 
 export function SaldosCuentaYAhorro({
     disponible,
-    cajaDeAhorro,
+    arq,
     movimientosCuenta,
-    movimientosAhorro,
+    movimientosArq,
+    cotizacion,
 }: {
     disponible: SaldoEnPesos | null;
-    cajaDeAhorro: SaldoEnPesos | null;
+    arq: { ars: number; usdc: number };
     movimientosCuenta: MovimientoSaldo[];
-    movimientosAhorro: MovimientoSaldo[];
+    movimientosArq: MovimientoSaldo[];
+    cotizacion: CotizacionCripto | null;
 }) {
+    const estimado = equivalenteEnPesos(arq.usdc, 'USD', cotizacion?.venta ?? null);
     return (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 lg:flex-[2.2_1_0%]">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:flex-[2.2_1_0%]">
             <TarjetaSaldo
-                titulo="Plata Disponible en Cuenta"
+                titulo="Dinero en Mercado Pago"
                 align="start"
-                explicacion="Arranca en el saldo inicial y suma cada pago de un cliente y cada ingreso manual. Resta los gastos pagados con la cuenta (los gastos fijos, siempre), las reposiciones de deuda y los retiros manuales. Lo que entra o sale en dólares se pasa a pesos con el dólar blue venta del día."
+                explicacion="Incluye ingresos de clientes, gastos y reposiciones pagados desde Mercado Pago, y movimientos manuales y transferencias. Los movimientos en dólares conservan la conversión al dólar blue venta de su fecha."
                 detalle={<MovimientosTabla movimientos={movimientosCuenta} />}
                 acciones={<AccionesCuenta cuenta="CUENTA" />}
             >
                 <ValorSaldo saldo={disponible} />
-                <p className="text-sm text-muted-foreground">
-                    Sube con cada pago de un cliente y baja con cada gasto pagado con la cuenta y cada deuda repuesta.
-                </p>
                 <UltimosMovimientosCompactos movimientos={movimientosCuenta} />
             </TarjetaSaldo>
             <TarjetaSaldo
-                titulo="Caja de Ahorro"
+                titulo="Dinero en ARQ"
                 align="end"
-                explicacion="Se carga a mano: arranca en el saldo inicial, suma cada ingreso y resta cada retiro y los gastos pagados con la caja de ahorro."
-                detalle={<MovimientosTabla movimientos={movimientosAhorro} />}
-                acciones={<AccionesCuenta cuenta="CAJA_AHORRO" />}
+                explicacion="Saldos independientes en ARS y USDC. El equivalente en pesos del saldo USDC usa el dólar cripto venta y se muestra como estimación."
+                detalle={<MovimientosTabla movimientos={movimientosArq} />}
+                acciones={<AccionesCuenta cuenta="ARQ" />}
             >
-                <ValorSaldo saldo={cajaDeAhorro} />
-                <p className="text-sm text-muted-foreground">
-                    Sube con cada ingreso a la caja y baja con cada retiro o gasto pagado con la caja.
+                <ValorSaldo saldo={{ total: arq.ars, faltaCotizacion: false }} />
+                <p className="text-sm font-medium">
+                    {formatearSaldo(arq.usdc, 'USDC')}
+                    <span className="ml-2 text-xs font-normal text-muted-foreground">
+                        {estimado !== null
+                            ? `≈ ${formatCurrency(estimado, 'ARS')} (estimado)`
+                            : 'Sin cotización cripto'}
+                    </span>
                 </p>
-                <UltimosMovimientosCompactos movimientos={movimientosAhorro} />
+                <UltimosMovimientosCompactos movimientos={movimientosArq} />
             </TarjetaSaldo>
         </div>
     );
 }
 
-// Renglón del medio de Balance Mensual: dos tarjetas de la mitad del ancho
-// cada una (apiladas en el celular).
-// - Sueldos: el del último reparto cerrado (normalmente el mes pasado, se
-//   genera el 1º del mes siguiente), con el porcentaje con que se calculó;
-//   al tocarla se configura el porcentaje con vigencia (ver TarjetaSueldos).
-// - Gastos Fijos: lo que suman por mes los gastos fijos activos de este mes,
-//   todo en pesos (USD estimados con el dólar cripto venta, costo aproximado de
-//   ARQ — ver src/lib/cotizacion-cripto.ts) — mismo cálculo
-//   que Gastos → Gastos fijos (calcularGastosFijosDelMes).
 export function BalanceMensualPanel({
     repartos,
     porcentajesSueldo,
     gastosFijosDelMes,
     cotizacion,
+    cajaDeAhorro,
+    movimientosAhorro,
 }: {
     repartos: RepartoMensual[];
     porcentajesSueldo: PorcentajeSueldo[];
     gastosFijosDelMes: GastosFijosDelMes;
+    cajaDeAhorro: SaldoEnPesos | null;
+    movimientosAhorro: MovimientoSaldo[];
     cotizacion: CotizacionCripto | null;
 }) {
     const ultimoReparto = repartos.length ? repartos[repartos.length - 1] : null;
     const faltaCotizacion = gastosFijosDelMes.usdSinConvertir > 0;
 
     return (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:flex-[1_1_0%]">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 lg:flex-[1_1_0%]">
             <TarjetaSueldos reparto={ultimoReparto} porcentajes={porcentajesSueldo} />
             <KpiDetalleCard
                 label="Gastos Fijos (por Mes)"
@@ -215,6 +219,16 @@ export function BalanceMensualPanel({
             >
                 <DetalleGastosFijos delMes={gastosFijosDelMes} cotizacion={cotizacion} />
             </KpiDetalleCard>
+            <TarjetaSaldo
+                titulo="Caja de Ahorro"
+                align="end"
+                explicacion="Saldo en pesos a partir del saldo inicial, los ingresos, los retiros, las transferencias y los gastos pagados con la Caja de Ahorro."
+                detalle={<MovimientosTabla movimientos={movimientosAhorro} />}
+                acciones={<AccionesCuenta cuenta="CAJA_AHORRO" />}
+            >
+                <ValorSaldo saldo={cajaDeAhorro} compacto />
+                <UltimosMovimientosCompactos movimientos={movimientosAhorro} />
+            </TarjetaSaldo>
         </div>
     );
 }

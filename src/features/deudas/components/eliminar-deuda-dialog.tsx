@@ -64,7 +64,7 @@ export function EliminarDeudaDialog({ deuda, cantidadReposiciones }: { deuda: De
                     {cantidadReposiciones > 0 && (
                         <p>
                             Sus {cantidadReposiciones} reposicion{cantidadReposiciones === 1 ? '' : 'es'} se conservan y siguen
-                            descontándose de la cuenta en Balance Mensual y Gestión, porque esa plata ya salió.
+                            descontándose de Mercado Pago en Balance Mensual y Gestión, porque ese dinero ya salió.
                         </p>
                     )}
                 </div>

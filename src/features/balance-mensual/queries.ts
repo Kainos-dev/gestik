@@ -93,50 +93,30 @@ export async function getRepartosMensuales(): Promise<RepartoMensual[]> {
 
 // Movimientos de "Plata disponible en cuenta" y de "Caja de ahorro".
 //
-// Las dos arrancan en su último SALDO_INICIAL de movimientos_cuenta (todo lo
-// anterior a su fecha se ignora) y desde ahí suman los ingresos manuales y
-// restan los retiros manuales y los gastos pagados con esa cuenta
-// (gastos.origen_fondos). Además, sólo en la cuenta: entra cada pago de un
-// cliente (lo que realmente llegó: monto_pagado/moneda_pago) y sale cada
-// reposición de deuda. Los repartos mensuales ya no mueven ninguna de las
-// dos: su 30% de gastos y 40% de ahorro son sólo estimados (ver
-// BalanceMensualPanel). Sin saldo inicial, la cuenta no se muestra.
-//
-// Las dos son en pesos: lo que entra o sale en USD se pasa a pesos con el
-// blue venta de su día (ver sqlCotizacionBlueVenta). Cada movimiento trae
-// su moneda/monto original y el tipo de cambio usado, para mostrarlo en el
-// historial; "monto" es siempre en pesos (NULL si no hay cotización guardada
-// para ese día). "orden" decide quién va primero en el mismo día: saldo
-// inicial, después lo que entra, después lo que sale.
+// Mercado Pago y Caja de Ahorro parten de su último saldo inicial. Las
+// reposiciones y los gastos se imputan a su cuenta de origen. Los ingresos
+// de clientes se acreditan en Mercado Pago. ARQ lleva ARS y USDC por separado.
+// Los repartos mensuales no generan movimientos de cuenta.
 //
 // El total de cada tarjeta y su historial salen de la MISMA lista de
 // movimientos (las funciones de abajo), así no pueden desincronizarse.
-function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO'): string {
-    const pagosYReposiciones =
+function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string {
+    const esArq = cuenta === 'ARQ';
+    const pagosDeClientes =
         cuenta === 'CUENTA'
             ? `
        UNION ALL
        -- Lo que realmente llegó (monto_pagado/moneda_pago), no lo acreditado
        -- al servicio: si un servicio en USD se pagó en pesos, entran pesos.
        SELECT pa.id, 'PAGO', pa.fecha::date,
-              COALESCE('Pago de ' || c.nombre, 'Pago'),
+              COALESCE('Ingreso de ' || c.nombre, 'Ingreso'),
               COALESCE(pa.moneda_pago, pa.moneda)::text, COALESCE(pa.monto_pagado, pa.monto),
               CASE WHEN COALESCE(pa.moneda_pago, pa.moneda) = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('pa.fecha')} END,
               1, pa.created_at
        FROM pagos pa
        JOIN inicio i ON pa.fecha::date >= i.desde
        LEFT JOIN clientes c ON c.id = pa.cliente_id
-       UNION ALL
-       SELECT rd.id, 'REPOSICION_DEUDA', rd.fecha::date, d.descripcion || ' (' || it.nombre || ')',
-              rd.moneda_pago::text, -rd.monto_pagado,
-              CASE WHEN rd.moneda_pago = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('rd.fecha')} END,
-              2, rd.created_at
-       FROM reposiciones_deuda rd
-       JOIN inicio i ON rd.fecha::date >= i.desde
-       JOIN deudas d ON d.id = rd.deuda_id
-       JOIN integrantes it ON it.id = d.integrante_id
-       -- Antes de la migración la clave aún no existe y se lee como NULL.
-       WHERE (to_jsonb(rd)->>'anulada_at') IS NULL`
+`
             : '';
 
     return `
@@ -147,7 +127,7 @@ function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO'): string {
        LIMIT 1
      ),
      inicio AS (
-       SELECT (SELECT fecha FROM saldo_inicial) AS desde
+       SELECT ${esArq ? "'-infinity'::date" : '(SELECT fecha FROM saldo_inicial)'} AS desde
      ),
      movimientos_originales AS (
        SELECT si.id, 'SALDO_INICIAL' AS tipo, si.fecha AS fecha,
@@ -158,7 +138,7 @@ function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO'): string {
        UNION ALL
        SELECT mc.id, mc.tipo::text, mc.fecha,
               COALESCE(mc.descripcion, CASE WHEN mc.tipo = 'INGRESO' THEN 'Ingreso manual' ELSE 'Retiro manual' END),
-              'ARS',
+              mc.moneda,
               CASE WHEN mc.tipo = 'INGRESO' THEN mc.monto ELSE -mc.monto END,
               1, CASE WHEN mc.tipo = 'INGRESO' THEN 1 ELSE 2 END, mc.created_at
        FROM movimientos_cuenta mc
@@ -168,13 +148,35 @@ function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO'): string {
        SELECT g.id,
               CASE WHEN g.gasto_fijo_id IS NOT NULL THEN 'GASTO_FIJO' ELSE 'GASTO' END,
               g.fecha::date, COALESCE(gf.nombre, g.descripcion),
-              g.moneda::text, -g.monto,
-              CASE WHEN g.moneda = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('g.fecha')} END,
+              ${esArq ? "CASE WHEN g.moneda = 'USD' THEN 'USDC' ELSE 'ARS' END" : 'g.moneda::text'}, -g.monto,
+              ${esArq ? '1' : `CASE WHEN g.moneda = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('g.fecha')} END`},
               2, g.created_at
        FROM gastos g
        JOIN inicio i ON g.fecha::date >= i.desde
        LEFT JOIN gastos_fijos gf ON gf.id = g.gasto_fijo_id
-       WHERE g.origen_fondos = '${cuenta}'${pagosYReposiciones}
+       WHERE g.origen_fondos = '${cuenta}'${pagosDeClientes}
+       UNION ALL
+       SELECT rd.id, 'REPOSICION_DEUDA', rd.fecha::date, d.descripcion || ' (' || it.nombre || ')',
+              ${esArq ? "CASE WHEN rd.moneda_pago = 'USD' THEN 'USDC' ELSE 'ARS' END" : 'rd.moneda_pago::text'}, -rd.monto_pagado,
+              ${esArq ? '1' : `CASE WHEN rd.moneda_pago = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('rd.fecha')} END`},
+              2, rd.created_at
+       FROM reposiciones_deuda rd
+       JOIN inicio i ON rd.fecha::date >= i.desde
+       JOIN deudas d ON d.id = rd.deuda_id
+       JOIN integrantes it ON it.id = d.integrante_id
+       WHERE rd.anulada_at IS NULL AND rd.origen_fondos = '${cuenta}'
+       UNION ALL
+       SELECT t.id::text, 'TRANSFERENCIA', t.fecha,
+              (CASE WHEN t.origen = '${cuenta}' THEN 'A ' ELSE 'Desde ' END) ||
+              (CASE (CASE WHEN t.origen = '${cuenta}' THEN t.destino ELSE t.origen END)::text
+                  WHEN 'CUENTA' THEN 'Mercado Pago'
+                  WHEN 'CAJA_AHORRO' THEN 'Caja de Ahorro'
+                  WHEN 'ARQ' THEN 'ARQ'
+               END) || COALESCE(' · ' || t.descripcion, ''),
+              'ARS', CASE WHEN t.origen = '${cuenta}' THEN -t.monto ELSE t.monto END,
+              1, CASE WHEN t.origen = '${cuenta}' THEN 2 ELSE 1 END, t.created_at
+       FROM transferencias_cuenta t
+       WHERE t.origen = '${cuenta}' OR t.destino = '${cuenta}'
      ),
      movimientos AS (
        SELECT *, monto_original * tipo_cambio AS monto FROM movimientos_originales
@@ -188,7 +190,7 @@ export interface SaldoEnPesos {
     faltaCotizacion: boolean;
 }
 
-async function getSaldo(cuenta: 'CUENTA' | 'CAJA_AHORRO'): Promise<SaldoEnPesos | null> {
+async function getSaldo(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): Promise<SaldoEnPesos | null> {
     const { rows } = await pool.query(
         `WITH ${sqlMovimientos(cuenta)}
      SELECT
@@ -223,12 +225,13 @@ const MAX_MOVIMIENTOS_SALDO = 10;
 // historia, no sólo sobre los últimos 10 — así el renglón más nuevo
 // coincide con la tarjeta). A igual fecha, primero entra la plata y después
 // sale. Más nuevo primero.
-async function getMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO'): Promise<MovimientoSaldo[]> {
+async function getMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): Promise<MovimientoSaldo[]> {
     const { rows } = await pool.query(
         `WITH ${sqlMovimientos(cuenta)},
      con_saldo AS (
-       SELECT *,
+       SELECT *, ${cuenta === 'ARQ' ? 'moneda_original' : "'ARS'"} AS moneda_saldo,
               SUM(monto) OVER (
+                ${cuenta === 'ARQ' ? 'PARTITION BY moneda_original' : ''}
                 ORDER BY fecha, orden, created_at, id
                 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
               ) AS saldo
@@ -248,4 +251,18 @@ export function getMovimientosCuenta(): Promise<MovimientoSaldo[]> {
 
 export function getMovimientosAhorro(): Promise<MovimientoSaldo[]> {
     return getMovimientos('CAJA_AHORRO');
+}
+
+export async function getSaldoArq(): Promise<{ ars: number; usdc: number }> {
+    const { rows: [saldo] } = await pool.query(
+        `WITH ${sqlMovimientos('ARQ')}
+         SELECT COALESCE(SUM(monto) FILTER (WHERE moneda_original = 'ARS'), 0) AS ars,
+                COALESCE(SUM(monto) FILTER (WHERE moneda_original = 'USDC'), 0) AS usdc
+         FROM movimientos`
+    );
+    return { ars: Number(saldo.ars), usdc: Number(saldo.usdc) };
+}
+
+export function getMovimientosArq(): Promise<MovimientoSaldo[]> {
+    return getMovimientos('ARQ');
 }

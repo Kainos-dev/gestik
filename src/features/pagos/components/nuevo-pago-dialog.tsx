@@ -14,16 +14,16 @@ export function NuevoPagoDialog({
 }: {
     clientes: Cliente[];
     clienteIdFijo?: string; // no se puede cambiar (ej. desde el detalle de un cliente)
-    clienteIdInicial?: string; // precargado pero editable (ej. el cliente filtrado en Cobros)
+    clienteIdInicial?: string; // precargado pero editable (ej. el cliente filtrado en Ingresos)
 }) {
     const [open, setOpen] = useState(false);
 
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger render={<Button>+ Registrar cobro</Button>} />
+            <DialogTrigger render={<Button>+ Registrar ingreso</Button>} />
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Registrar Cobro</DialogTitle>
+                    <DialogTitle>Registrar Ingreso</DialogTitle>
                 </DialogHeader>
                 {/* Se monta al abrir, para que arranque limpio y con el cliente filtrado en ese momento. */}
                 {open && (

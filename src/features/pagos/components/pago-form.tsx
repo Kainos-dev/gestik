@@ -51,7 +51,7 @@ interface PagoFormProps {
     clientes: Cliente[];
     pago?: Pago;
     clienteIdFijo?: string; // cuando se registra desde el detalle de un cliente
-    clienteIdInicial?: string; // precargado pero editable (el cliente filtrado en Cobros)
+    clienteIdInicial?: string; // precargado pero editable (el cliente filtrado en Ingresos)
     servicioIdFijo?: string; // cuando se registra desde un cargo puntual
     montoSugerido?: number; // precarga el monto (ej. el saldo pendiente del cargo)
     onSuccess?: () => void;
@@ -128,14 +128,14 @@ export function PagoForm({
 
     const requiereConversion = Boolean(servicioElegido) && monedaPago !== servicioElegido?.moneda;
     // Servicio en USD cobrado en pesos: la cotización sale sola (blue venta
-    // del día del cobro) y el servidor la vuelve a resolver al guardar — ver
+    // del día del ingreso) y el servidor la vuelve a resolver al guardar — ver
     // resolverConversion en pagos/actions.ts. El caso inverso (servicio en
     // ARS cobrado en USD) sigue pidiendo el tipo de cambio a mano.
     const cotizacionAutomatica = servicioElegido ? usaCotizacionAutomatica(servicioElegido.moneda, monedaPago) : false;
     const tipoCambioManual = requiereConversion && !cotizacionAutomatica;
     const fechaSql = fecha instanceof Date && !Number.isNaN(fecha.getTime()) ? dateToSqlDateString(fecha) : null;
 
-    // Al editar un cobro ya convertido, si no cambia la fecha, el servicio ni
+    // Al editar un ingreso ya convertido, si no cambia la fecha, el servicio ni
     // la moneda, se conserva la cotización con la que se registró (el
     // servidor hace el mismo chequeo): nunca se recalcula un pago histórico.
     const cotizacionHistorica =
@@ -200,7 +200,7 @@ export function PagoForm({
                     if (cotizacionAutomatica && cotizacionHistorica === null) cotizacion.refetch();
                     return;
                 }
-                const accion = esEdicion ? 'Cobro actualizado' : 'Cobro registrado';
+                const accion = esEdicion ? 'Ingreso actualizado' : 'Ingreso registrado';
                 toast.success(
                     cotizacionAutomatica && resultado.tipoCambio
                         ? `${accion}: se acreditaron ${formatCurrency(resultado.montoAcreditado, resultado.moneda)} (blue venta ${formatCurrency(resultado.tipoCambio, 'ARS')})`
@@ -209,7 +209,7 @@ export function PagoForm({
                 router.refresh();
                 onSuccess?.();
             } catch (error) {
-                toast.error('Ocurrió un error al guardar el cobro');
+                toast.error('Ocurrió un error al guardar el ingreso');
                 console.error(error);
             }
         });
@@ -443,7 +443,7 @@ export function PagoForm({
             </div>
 
             <Button type="submit" disabled={isPending || sinCotizacion} className="w-full">
-                {isPending ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Registrar cobro'}
+                {isPending ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Registrar ingreso'}
             </Button>
         </form>
     );

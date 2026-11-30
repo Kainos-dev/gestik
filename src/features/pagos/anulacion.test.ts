@@ -1,4 +1,4 @@
-// Pruebas de anulación/restauración de cobros, sin base de datos real: una
+// Pruebas de anulación/restauración de ingresos, sin base de datos real: una
 // base falsa en memoria responde a las consultas exactas que hacen
 // anularPago y restaurarPago, con las mismas garantías que Postgres (fila
 // bloqueada, índice único de anulación vigente, transacción que se revierte).
@@ -147,23 +147,23 @@ beforeEach(sembrar);
 // ─── Acciones ───────────────────────────────────────────────────────────────
 
 describe('anularPago', () => {
-    it('saca el cobro de pagos y lo archiva completo, con motivo', async () => {
+    it('saca el ingreso de pagos y lo archiva completo, con motivo', async () => {
         const antes = totalCaja();
-        expect(await anularPago('p-prueba', 'Cobro de prueba')).toEqual({ ok: true });
+        expect(await anularPago('p-prueba', 'Ingreso de prueba')).toEqual({ ok: true });
         expect(db.pagos.has('p-prueba')).toBe(false);
         expect(totalCaja()).toBe(antes - 50000);
         expect(totalServicio('mantenimiento')).toBe(40000);
         const a = ultimoAnulado();
         expect(a.registro_id).toBe('p-prueba');
-        expect(a.motivo).toBe('Cobro de prueba');
+        expect(a.motivo).toBe('Ingreso de prueba');
         expect(a.datos.monto_pagado).toBe('50000.00');
     });
 
     it('no anula dos veces: la segunda vez responde error y no descuenta de nuevo', async () => {
-        await anularPago('p-prueba', 'Cobro de prueba');
+        await anularPago('p-prueba', 'Ingreso de prueba');
         const despues = totalCaja();
         const r = await anularPago('p-prueba', 'Otra vez');
-        expect(r).toEqual({ ok: false, error: 'Ese cobro ya fue anulado o no existe' });
+        expect(r).toEqual({ ok: false, error: 'Ese ingreso ya fue anulado o no existe' });
         expect(totalCaja()).toBe(despues);
         expect(db.anulados.size).toBe(1);
     });
@@ -177,18 +177,18 @@ describe('anularPago', () => {
 
     it('si falla a mitad de camino no queda nada a medias', async () => {
         db.anulados.set('ra-x', { id: 'ra-x', tabla: 'pagos', registro_id: 'p-prueba', datos: {}, motivo: 'x', restaurado_at: null });
-        const r = await anularPago('p-prueba', 'Cobro de prueba');
-        expect(r).toEqual({ ok: false, error: 'Ese cobro ya fue anulado' });
+        const r = await anularPago('p-prueba', 'Ingreso de prueba');
+        expect(r).toEqual({ ok: false, error: 'Ese ingreso ya fue anulado' });
         expect(db.pagos.has('p-prueba')).toBe(true); // ROLLBACK: sigue vigente
         expect(db.anulados.size).toBe(1);
     });
 });
 
 describe('restaurarPago', () => {
-    it('vuelve a insertar el cobro idéntico y los totales quedan como antes', async () => {
+    it('vuelve a insertar el ingreso idéntico y los totales quedan como antes', async () => {
         const original = { ...db.pagos.get('p-prueba')! };
         const antes = totalCaja();
-        await anularPago('p-prueba', 'Cobro de prueba');
+        await anularPago('p-prueba', 'Ingreso de prueba');
         expect(await restaurarPago(ultimoAnulado().id)).toEqual({ ok: true });
         const restaurado = db.pagos.get('p-prueba')!;
         expect({ ...restaurado, updated_at: undefined }).toEqual({ ...original, updated_at: undefined });
@@ -196,7 +196,7 @@ describe('restaurarPago', () => {
         expect(ultimoAnulado().restaurado_at).not.toBeNull();
     });
 
-    it('conserva la conversión y la cotización histórica de un cobro en USD', async () => {
+    it('conserva la conversión y la cotización histórica de un ingreso en USD', async () => {
         await anularPago('p-usd', 'Prueba');
         await restaurarPago(ultimoAnulado().id);
         const p = db.pagos.get('p-usd')!;
@@ -207,15 +207,15 @@ describe('restaurarPago', () => {
     });
 
     it('no restaura dos veces (no suma dos veces)', async () => {
-        await anularPago('p-prueba', 'Cobro de prueba');
+        await anularPago('p-prueba', 'Ingreso de prueba');
         const rid = ultimoAnulado().id;
         await restaurarPago(rid);
         const despues = totalCaja();
-        expect(await restaurarPago(rid)).toEqual({ ok: false, error: 'Ese cobro ya está restaurado' });
+        expect(await restaurarPago(rid)).toEqual({ ok: false, error: 'Ese ingreso ya está restaurado' });
         expect(totalCaja()).toBe(despues);
     });
 
-    it('se niega si mientras tanto se volvió a cargar un cobro igual', async () => {
+    it('se niega si mientras tanto se volvió a cargar un ingreso igual', async () => {
         const copia = { ...db.pagos.get('p-prueba')! };
         await anularPago('p-prueba', 'Cargado mal');
         db.pagos.set('p-nuevo', { ...copia, id: 'p-nuevo' });
@@ -244,7 +244,7 @@ describe('restaurarPago', () => {
 // ─── Regla pura ─────────────────────────────────────────────────────────────
 
 describe('evaluarRestauracion', () => {
-    const cobro: CobroArchivado = { clienteId: 'darc', servicioId: 'mantenimiento', moneda: 'ARS' };
+    const ingreso: CobroArchivado = { clienteId: 'darc', servicioId: 'mantenimiento', moneda: 'ARS' };
     const ok: ContextoRestauracion = {
         yaRestaurado: false,
         cobroYaActivo: false,
@@ -253,7 +253,7 @@ describe('evaluarRestauracion', () => {
         hayCobroIgualActivo: false,
     };
 
-    it('permite restaurar cuando todo coincide', () => expect(evaluarRestauracion(cobro, ok)).toEqual({ ok: true }));
+    it('permite restaurar cuando todo coincide', () => expect(evaluarRestauracion(ingreso, ok)).toEqual({ ok: true }));
     it.each<[string, Partial<ContextoRestauracion>]>([
         ['ya restaurado', { yaRestaurado: true }],
         ['ya activo', { cobroYaActivo: true }],
@@ -261,11 +261,11 @@ describe('evaluarRestauracion', () => {
         ['servicio borrado', { servicio: null }],
         ['servicio de otro cliente', { servicio: { clienteId: 'otro', moneda: 'ARS' } }],
         ['servicio en otra moneda', { servicio: { clienteId: 'darc', moneda: 'USD' } }],
-        ['cobro igual ya activo', { hayCobroIgualActivo: true }],
+        ['ingreso igual ya activo', { hayCobroIgualActivo: true }],
     ])('rechaza: %s', (_, cambio) => {
-        expect(evaluarRestauracion(cobro, { ...ok, ...cambio }).ok).toBe(false);
+        expect(evaluarRestauracion(ingreso, { ...ok, ...cambio }).ok).toBe(false);
     });
-    it('un cobro sin servicio no depende del servicio', () => {
-        expect(evaluarRestauracion({ ...cobro, servicioId: null }, { ...ok, servicio: null })).toEqual({ ok: true });
+    it('un ingreso sin servicio no depende del servicio', () => {
+        expect(evaluarRestauracion({ ...ingreso, servicioId: null }, { ...ok, servicio: null })).toEqual({ ok: true });
     });
 });

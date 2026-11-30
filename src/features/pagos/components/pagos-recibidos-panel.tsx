@@ -34,7 +34,7 @@ export function PagosRecibidosPanel({
     const pagosVisibles = deCliente(pagos, (p) => p.clienteId);
     const anuladosVisibles = deCliente(anulados, (a) => a.pago.clienteId);
 
-    // Sólo clientes con algún cobro (vigente o anulado): elegir uno sin cobros no mostraría nada.
+    // Sólo clientes con algún ingreso (vigente o anulado): elegir uno sin ingresos no mostraría nada.
     const clientesConCobros = clientes.filter(
         (c) => pagos.some((p) => p.clienteId === c.id) || anulados.some((a) => a.pago.clienteId === c.id)
     );
@@ -58,7 +58,7 @@ export function PagosRecibidosPanel({
     return (
         <div className="space-y-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                <div role="group" aria-label="Vista de cobros" className="inline-flex w-full rounded-md border p-0.5 sm:w-auto">
+                <div role="group" aria-label="Vista de ingresos" className="inline-flex w-full rounded-md border p-0.5 sm:w-auto">
                     {VISTAS.map((v) => (
                         <Button
                             key={v.value}
@@ -94,7 +94,7 @@ export function PagosRecibidosPanel({
                     </Select>
                     <NuevoPagoDialog
                         clientes={clientes}
-                        // Con un cliente elegido, el cobro nuevo arranca con ese cliente (se puede cambiar).
+                        // Con un cliente elegido, el ingreso nuevo arranca con ese cliente (se puede cambiar).
                         clienteIdInicial={cliente === TODOS_LOS_CLIENTES ? undefined : cliente}
                     />
                 </div>
@@ -105,7 +105,7 @@ export function PagosRecibidosPanel({
             ) : (
                 <>
                     <p className="text-sm text-muted-foreground">
-                        Cobros anulados: no cuentan en saldos, cuenta ni balances, pero conservan sus datos y su cotización
+                        Ingresos anulados: no cuentan en saldos, cuenta ni balances, pero conservan sus datos y su cotización
                         original y se pueden restaurar.
                     </p>
                     <PagosAnuladosTable anulados={anuladosVisibles} />

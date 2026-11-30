@@ -21,7 +21,20 @@ export interface Cliente {
 }
 
 // Postgres devuelve las columnas en snake_case; esto las mapea a nuestro tipo en camelCase
-export function mapCliente(row: any): Cliente {
+export function mapCliente(row: {
+    id: Cliente['id'];
+    nombre: Cliente['nombre'];
+    empresa: Cliente['empresa'];
+    email: Cliente['email'];
+    whatsapp: Cliente['whatsapp'];
+    estado: Cliente['estado'];
+    fecha_alta: Cliente['fechaAlta'];
+    observaciones: Cliente['observaciones'];
+    color: Cliente['color'];
+    modalidad_pago: Cliente['modalidadPago'];
+    created_at: Cliente['createdAt'];
+    updated_at: Cliente['updatedAt'];
+}): Cliente {
     return {
         id: row.id,
         nombre: row.nombre,

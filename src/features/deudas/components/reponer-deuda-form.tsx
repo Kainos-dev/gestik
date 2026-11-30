@@ -30,6 +30,8 @@ import {
 import { MONEDAS, formatCurrency } from '@/lib/moneda';
 import { importeOnull } from '@/lib/importe';
 import { dateToSqlDateString, formatDate } from '@/lib/utils';
+import { ORIGENES_FONDOS } from '@/features/gastos/schema';
+import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { DatePicker } from '@/components/shared/date-picker';
 
 export function ReponerDeudaForm({ deuda, onSuccess }: { deuda: Deuda; onSuccess?: () => void }) {
@@ -46,6 +48,7 @@ export function ReponerDeudaForm({ deuda, onSuccess }: { deuda: Deuda; onSuccess
         defaultValues: {
             montoPagado: 0,
             monedaPago: deuda.moneda,
+            origenFondos: 'CUENTA',
             fecha: new Date(),
             notas: '',
         },
@@ -136,6 +139,30 @@ export function ReponerDeudaForm({ deuda, onSuccess }: { deuda: Deuda; onSuccess
                 </div>
                 <ImporteInterpretadoCampo control={control} name="montoPagado" monedaCampo="monedaPago" />
                 {errors.montoPagado && <p className="text-sm text-red-600">{errors.montoPagado.message}</p>}
+            </div>
+
+
+            <div className="space-y-1.5">
+                <Label htmlFor="origenReposicion">Cuenta de pago *</Label>
+                <Controller
+                    name="origenFondos"
+                    control={control}
+                    render={({ field }) => (
+                        <Select value={field.value} onValueChange={field.onChange}>
+                            <SelectTrigger id="origenReposicion">
+                                <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {ORIGENES_FONDOS.map((origen) => (
+                                    <SelectItem key={origen} value={origen}>
+                                        {ORIGEN_FONDOS_LABELS[origen]}{origen === 'ARQ' ? (monedaPago === 'USD' ? ' (USDC)' : ' (ARS)') : ''}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    )}
+                />
+                {errors.origenFondos && <p className="text-sm text-red-600">{errors.origenFondos.message}</p>}
             </div>
 
             {requiereConversion && (

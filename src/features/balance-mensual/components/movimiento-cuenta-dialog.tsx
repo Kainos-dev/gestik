@@ -2,14 +2,15 @@
 'use client';
 
 import { useState, useTransition } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
-import { Minus, Plus } from 'lucide-react';
+import { ArrowLeftRight, Minus, Plus } from 'lucide-react';
 
-import { MovimientoCuentaSchema, MovimientoCuentaInput } from '../schema';
+import { CUENTAS_MANUALES, MovimientoCuentaSchema, MovimientoCuentaInput } from '../schema';
 import { registrarMovimientoCuenta } from '../actions';
+import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,49 +29,26 @@ import {
 type TipoMovimientoManual = MovimientoCuentaInput['tipo'];
 type CuentaManual = MovimientoCuentaInput['cuenta'];
 
-type Textos = { boton: string; titulo: string; descripcion: string; exito: string };
+const TEXTOS = {
+    INGRESO: { boton: 'Ingresar', titulo: 'Ingresar Dinero', descripcion: 'Registrá dinero recibido por fuera de Gestik.', exito: 'Ingreso registrado', icono: Plus },
+    RETIRO: { boton: 'Retirar', titulo: 'Retirar Dinero', descripcion: 'Registrá una salida externa que todavía no asentaste como gasto o reposición.', exito: 'Retiro registrado', icono: Minus },
+    TRANSFERENCIA: { boton: 'Transferir', titulo: 'Transferir Dinero', descripcion: 'Mové pesos entre tus cuentas con una sola operación.', exito: 'Transferencia registrada', icono: ArrowLeftRight },
+} satisfies Record<TipoMovimientoManual, { boton: string; titulo: string; descripcion: string; exito: string; icono: typeof Plus }>;
 
-const TEXTOS: Record<CuentaManual, Record<TipoMovimientoManual, Textos>> = {
-    CUENTA: {
-        INGRESO: {
-            boton: 'Ingresar',
-            titulo: 'Ingresar Plata a la Cuenta',
-            descripcion: 'Para plata que entra a la cuenta y no es un pago de cliente ya registrado en Cobros.',
-            exito: 'Ingreso registrado',
-        },
-        RETIRO: {
-            boton: 'Retirar',
-            titulo: 'Retirar Plata de la Cuenta',
-            descripcion: 'Para plata que sale de la cuenta y no es un gasto ni una reposición de deuda ya registrados.',
-            exito: 'Retiro registrado',
-        },
-    },
-    CAJA_AHORRO: {
-        INGRESO: {
-            boton: 'Ingresar',
-            titulo: 'Ingresar Plata a la Caja de Ahorro',
-            descripcion: 'Plata que se aparta para ahorro.',
-            exito: 'Ingreso a la caja registrado',
-        },
-        RETIRO: {
-            boton: 'Retirar',
-            titulo: 'Retirar Plata de la Caja de Ahorro',
-            descripcion: 'Para plata que sale de la caja y no es un gasto ya registrado con la caja de ahorro.',
-            exito: 'Retiro de la caja registrado',
-        },
-    },
-};
+const selectClassName = 'h-9 w-full rounded-md border bg-background px-2 text-sm';
 
 function MovimientoCuentaForm({
     tipo,
     cuenta,
+    operacionId,
     onSuccess,
 }: {
     tipo: TipoMovimientoManual;
     cuenta: CuentaManual;
+    operacionId: string;
     onSuccess: () => void;
 }) {
-    const textos = TEXTOS[cuenta][tipo];
+    const textos = TEXTOS[tipo];
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
 
@@ -81,13 +59,19 @@ function MovimientoCuentaForm({
         formState: { errors },
     } = useForm<MovimientoCuentaInput>({
         resolver: zodResolver(MovimientoCuentaSchema),
-        defaultValues: { tipo, cuenta, monto: undefined, fecha: new Date(), descripcion: '' },
+        defaultValues: { tipo, cuenta, moneda: 'ARS', monto: undefined, fecha: new Date(), descripcion: '' },
     });
+
+    const moneda = useWatch({ control, name: 'moneda' });
 
     function onSubmit(data: MovimientoCuentaInput) {
         startTransition(async () => {
             try {
-                await registrarMovimientoCuenta(data);
+                const resultado = await registrarMovimientoCuenta({ ...data, operacionId });
+                if (!resultado.ok) {
+                    toast.error(resultado.error);
+                    return;
+                }
                 toast.success(textos.exito);
                 router.refresh();
                 onSuccess();
@@ -100,11 +84,33 @@ function MovimientoCuentaForm({
 
     return (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+            {tipo === 'TRANSFERENCIA' && (
+                <div className="space-y-1.5">
+                    <Label htmlFor="destino">Cuenta de destino *</Label>
+                    <select id="destino" className={selectClassName} defaultValue="" {...register('destino', { setValueAs: (value) => value || undefined })}>
+                        <option value="" disabled>Elegir cuenta</option>
+                        {CUENTAS_MANUALES.filter((opcion) => opcion !== cuenta).map((opcion) => (
+                            <option key={opcion} value={opcion}>{ORIGEN_FONDOS_LABELS[opcion]}</option>
+                        ))}
+                    </select>
+                    {errors.destino && <p className="text-sm text-red-600">{errors.destino.message}</p>}
+                </div>
+            )}
+            {cuenta === 'ARQ' && tipo !== 'TRANSFERENCIA' && (
+                <div className="space-y-1.5">
+                    <Label htmlFor="moneda">Moneda</Label>
+                    <select id="moneda" className={selectClassName} {...register('moneda')}>
+                        <option value="ARS">ARS</option>
+                        <option value="USDC">USDC</option>
+                    </select>
+                    {errors.moneda && <p className="text-sm text-red-600">{errors.moneda.message}</p>}
+                </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
-                    <Label htmlFor="monto">Monto (ARS) *</Label>
+                    <Label htmlFor="monto">Monto ({moneda ?? 'ARS'}) *</Label>
                     <Input id="monto" type="text" inputMode="decimal" autoComplete="off" placeholder="Ej: 50.000" {...register('monto')} />
-                    <ImporteInterpretadoCampo control={control} name="monto" moneda="ARS" />
+                    {moneda !== 'USDC' && <ImporteInterpretadoCampo control={control} name="monto" moneda="ARS" />}
                     {errors.monto && <p className="text-sm text-red-600">{errors.monto.message}</p>}
                 </div>
                 <div className="space-y-1.5">
@@ -134,15 +140,15 @@ function MovimientoCuentaForm({
 }
 
 function MovimientoCuentaDialog({ tipo, cuenta }: { tipo: TipoMovimientoManual; cuenta: CuentaManual }) {
-    const [open, setOpen] = useState(false);
-    const textos = TEXTOS[cuenta][tipo];
-    const Icono = tipo === 'INGRESO' ? Plus : Minus;
+    const [operacionId, setOperacionId] = useState<string | null>(null);
+    const textos = TEXTOS[tipo];
+    const Icono = textos.icono;
 
     return (
-        <Dialog open={open} onOpenChange={setOpen}>
+        <Dialog open={operacionId !== null} onOpenChange={(abierto) => setOperacionId(abierto ? crypto.randomUUID() : null)}>
             <DialogTrigger
                 render={
-                    <Button variant="outline" size="sm">
+                    <Button variant="outline" size="sm" className="px-2">
                         <Icono className="h-4 w-4" />
                         {textos.boton}
                     </Button>
@@ -150,22 +156,21 @@ function MovimientoCuentaDialog({ tipo, cuenta }: { tipo: TipoMovimientoManual; 
             />
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>{textos.titulo}</DialogTitle>
+                    <DialogTitle>{textos.titulo} · {ORIGEN_FONDOS_LABELS[cuenta]}</DialogTitle>
                     <DialogDescription>{textos.descripcion}</DialogDescription>
                 </DialogHeader>
-                <MovimientoCuentaForm tipo={tipo} cuenta={cuenta} onSuccess={() => setOpen(false)} />
+                {operacionId && <MovimientoCuentaForm tipo={tipo} cuenta={cuenta} operacionId={operacionId} onSuccess={() => setOperacionId(null)} />}
             </DialogContent>
         </Dialog>
     );
 }
 
-// Botones "Ingresar" / "Retirar" de las tarjetas "Plata disponible en
-// cuenta" y "Caja de ahorro".
 export function AccionesCuenta({ cuenta }: { cuenta: CuentaManual }) {
     return (
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-1.5">
             <MovimientoCuentaDialog tipo="INGRESO" cuenta={cuenta} />
             <MovimientoCuentaDialog tipo="RETIRO" cuenta={cuenta} />
+            <MovimientoCuentaDialog tipo="TRANSFERENCIA" cuenta={cuenta} />
         </div>
     );
 }

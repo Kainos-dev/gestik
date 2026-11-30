@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { zImporte } from '@/lib/importe';
 import { MONEDAS } from '@/lib/moneda';
+import { ORIGENES_FONDOS } from '@/features/gastos/schema';
 
 const optionalString = (max: number) =>
     z.preprocess(
@@ -17,7 +18,7 @@ export type IntegranteInput = z.input<typeof IntegranteSchema>;
 
 // Deuda: una compra/inversión pagada con plata propia de un integrante.
 export const DeudaSchema = z.object({
-    integranteId: z.string().min(1, 'Elegí quién puso la plata'),
+    integranteId: z.string().min(1, 'Elegí quién aportó el dinero'),
     descripcion: z.string().trim().min(2, 'La descripción debe tener al menos 2 caracteres').max(200),
     montoTotal: zImporte({ mensaje: 'El monto debe ser mayor a 0' }),
     moneda: z.enum(MONEDAS),
@@ -34,8 +35,14 @@ export type DeudaInput = z.input<typeof DeudaSchema>;
 export const ReposicionDeudaSchema = z.object({
     montoPagado: zImporte({ mensaje: 'El monto debe ser mayor a 0' }),
     monedaPago: z.enum(MONEDAS),
+    origenFondos: z.enum(ORIGENES_FONDOS).default('CUENTA'),
     fecha: z.coerce.date(),
     notas: optionalString(2000),
+}).refine((r) => r.origenFondos !== 'CAJA_AHORRO' || r.monedaPago === 'ARS', {
+    message: 'La Caja de Ahorro solo admite reposiciones en pesos',
+    path: ['origenFondos'],
 });
+
+export const MotivoAnulacionReposicionSchema = z.string().trim().max(2000).optional();
 
 export type ReposicionDeudaInput = z.input<typeof ReposicionDeudaSchema>;

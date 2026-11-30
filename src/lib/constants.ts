@@ -114,6 +114,7 @@ export const CATEGORIA_GASTO_LABELS: Record<string, string> = {
   OTRO: 'Otro',
 };
 export const ORIGEN_FONDOS_LABELS: Record<string, string> = {
-  CUENTA: 'Cuenta',
-  CAJA_AHORRO: 'Caja de ahorro',
+  CUENTA: 'Mercado Pago',
+  CAJA_AHORRO: 'Caja de Ahorro',
+  ARQ: 'ARQ',
 };

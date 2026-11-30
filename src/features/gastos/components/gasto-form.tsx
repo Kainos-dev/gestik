@@ -64,7 +64,12 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
         startTransition(async () => {
             try {
                 if (esEdicion && gasto) {
-                    await editarGasto(gasto.id, data);
+                    const resultado = await editarGasto(gasto.id, data);
+                    if (!resultado.ok) {
+                        toast.error(resultado.error);
+                        router.refresh();
+                        return;
+                    }
                     toast.success('Gasto actualizado');
                 } else {
                     await crearGasto(data);
@@ -133,16 +138,16 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
             </div>
 
             <div className="space-y-1.5">
-                <Label htmlFor="origenFondos">¿De dónde sale la plata? *</Label>
+                <Label htmlFor="origenFondos">¿De dónde sale el dinero? *</Label>
                 <Controller
                     name="origenFondos"
                     control={control}
                     render={({ field }) => (
                         <Select value={field.value ?? null} onValueChange={field.onChange}>
                             <SelectTrigger id="origenFondos" className="w-full">
-                                <SelectValue placeholder="Elegir cuenta o caja de ahorro">
+                                <SelectValue placeholder="Elegir cuenta">
                                     {(value: string | null) =>
-                                        (value && ORIGEN_FONDOS_LABELS[value]) ?? 'Elegir cuenta o caja de ahorro'
+                                        (value && ORIGEN_FONDOS_LABELS[value]) ?? 'Elegir cuenta'
                                     }
                                 </SelectValue>
                             </SelectTrigger>
@@ -156,6 +161,7 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
                         </Select>
                     )}
                 />
+                <p className="text-xs text-muted-foreground">En ARQ, el gasto en dólares se descuenta del saldo en USDC.</p>
                 {errors.origenFondos && <p className="text-sm text-red-600">{errors.origenFondos.message}</p>}
             </div>
 

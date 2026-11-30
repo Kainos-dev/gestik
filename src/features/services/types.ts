@@ -35,7 +35,23 @@ export interface Servicio {
   updatedAt: Date;
 }
 
-export function mapServicio(row: any): Servicio {
+export function mapServicio(row: {
+  id: string;
+  cliente_id: string;
+  cliente_nombre?: string | null;
+  cliente_color?: string | null;
+  tipo: TipoServicio;
+  nombre_personalizado: string | null;
+  precio: string;
+  moneda: Moneda;
+  frecuencia: FrecuenciaServicio;
+  fecha_inicio: Date;
+  proximo_vencimiento: Date | null;
+  vence_fin_de_mes: boolean;
+  estado: EstadoServicio;
+  created_at: Date;
+  updated_at: Date;
+}): Servicio {
   return {
     id: row.id,
     clienteId: row.cliente_id,

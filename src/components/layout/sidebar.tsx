@@ -3,15 +3,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Users, Wrench, CreditCard, Receipt, TrendingUp } from 'lucide-react';
+import { LayoutDashboard, Users, CreditCard, Receipt, TrendingUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useMobileNav } from './mobile-nav-context';
 
 const NAV_ITEMS = [
     { href: '/dashboard', label: 'Balance Mensual', icon: LayoutDashboard },
-    { href: '/clients', label: 'Clientes', icon: Users },
-    { href: '/services', label: 'Servicios', icon: Wrench },
-    { href: '/pagos', label: 'Cobros', icon: CreditCard },
+    { href: '/clientes-y-servicios', label: 'Clientes y Servicios', icon: Users },
+    { href: '/pagos', label: 'Ingresos', icon: CreditCard },
     { href: '/gastos', label: 'Gastos', icon: Receipt },
     { href: '/gestion', label: 'Gestión General', icon: TrendingUp },
 ];

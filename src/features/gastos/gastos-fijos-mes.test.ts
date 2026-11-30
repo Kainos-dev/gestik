@@ -11,6 +11,7 @@ const gasto = (p: Partial<GastoFijo>): GastoFijo => ({
     monto: 1000,
     moneda: 'ARS',
     frecuencia: 'MENSUAL',
+    origenFondos: 'CUENTA',
     fechaInicio: new Date('2026-08-01T00:00:00Z'),
     proximoVencimiento: new Date('2026-12-01T00:00:00Z'),
     estado: 'ACTIVO',

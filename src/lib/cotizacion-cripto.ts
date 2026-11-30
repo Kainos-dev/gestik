@@ -8,7 +8,7 @@
 // en pesos por cada dólar que uno compra (y "compra", lo que te dan por cada
 // dólar que vendés): como nosotros compramos dólares entregando pesos, es venta.
 //
-// Sólo para ESTIMAR gastos fijos en USD. Los cobros de clientes, las
+// Solo estima gastos fijos en USD y el equivalente en pesos del saldo USDC de ARQ. Los cobros de clientes, las
 // reposiciones de deuda y los movimientos reales de caja siguen con el dólar
 // blue venta (src/lib/cotizacion-dolar.ts) y no se tocan.
 import { pool } from '@/lib/db';

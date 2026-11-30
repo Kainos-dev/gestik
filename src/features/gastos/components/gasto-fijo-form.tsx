@@ -13,6 +13,7 @@ import {
     CATEGORIAS_GASTO,
     FRECUENCIAS_GASTO,
     ESTADOS_GASTO_FIJO,
+    ORIGENES_FONDOS,
 } from '../schema';
 import { crearGastoFijo, editarGastoFijo } from '../actions';
 import { GastoFijo } from '../types';
@@ -29,7 +30,7 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { CATEGORIA_GASTO_LABELS, FRECUENCIA_GASTO_LABELS, ESTADO_STYLES } from '@/lib/constants';
+import { CATEGORIA_GASTO_LABELS, FRECUENCIA_GASTO_LABELS, ESTADO_STYLES, ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { MONEDAS } from '@/lib/moneda';
 import { DatePicker } from '@/components/shared/date-picker';
 
@@ -56,6 +57,7 @@ export function GastoFijoForm({ gastoFijo, onSuccess }: GastoFijoFormProps) {
             monto: gastoFijo?.monto ?? 0,
             moneda: gastoFijo?.moneda ?? 'ARS',
             frecuencia: gastoFijo?.frecuencia ?? 'MENSUAL',
+            origenFondos: gastoFijo?.origenFondos ?? 'CUENTA',
             fechaInicio: gastoFijo?.fechaInicio ?? new Date(),
             estado: gastoFijo?.estado,
             notas: gastoFijo?.notas ?? '',
@@ -174,6 +176,28 @@ export function GastoFijoForm({ gastoFijo, onSuccess }: GastoFijoFormProps) {
                     />
                     {errors.fechaInicio && <p className="text-sm text-red-600">{errors.fechaInicio.message}</p>}
                 </div>
+            </div>
+
+            <div className="space-y-1.5">
+                <Label htmlFor="origenFondos">Cuenta de pago</Label>
+                <Controller
+                    name="origenFondos"
+                    control={control}
+                    render={({ field }) => (
+                        <Select value={field.value} onValueChange={field.onChange}>
+                            <SelectTrigger id="origenFondos" className="w-full">
+                                <SelectValue>{(value: string) => ORIGEN_FONDOS_LABELS[value]}</SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                                {ORIGENES_FONDOS.map((origen) => (
+                                    <SelectItem key={origen} value={origen}>{ORIGEN_FONDOS_LABELS[origen]}</SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    )}
+                />
+                <p className="text-xs text-muted-foreground">En ARQ, el gasto en dólares se descuenta del saldo en USDC.</p>
+                {errors.origenFondos && <p className="text-sm text-red-600">{errors.origenFondos.message}</p>}
             </div>
 
             {esEdicion && (

@@ -88,7 +88,7 @@ function AccionRestaurar({ anulado }: { anulado: PagoAnulado }) {
             disabled={isPending}
             onClick={() => {
                 const confirmado = window.confirm(
-                    `¿Restaurar el cobro de ${formatCurrency(pago.montoPagado, pago.monedaPago)} de ${pago.clienteNombre} (${formatDate(pago.fecha)})?\n\nVuelve a contar en el saldo del servicio, la cuenta, Balance Mensual y Gestión, con sus datos y cotización originales.`
+                    `¿Restaurar el ingreso de ${formatCurrency(pago.montoPagado, pago.monedaPago)} de ${pago.clienteNombre} (${formatDate(pago.fecha)})?\n\nVuelve a contar en el saldo del servicio, la cuenta, Balance Mensual y Gestión, con sus datos y cotización originales.`
                 );
                 if (!confirmado) return;
                 startTransition(async () => {
@@ -98,10 +98,10 @@ function AccionRestaurar({ anulado }: { anulado: PagoAnulado }) {
                             toast.error(resultado.error);
                             return;
                         }
-                        toast.success('Cobro restaurado');
+                        toast.success('Ingreso restaurado');
                         router.refresh();
                     } catch (error) {
-                        toast.error('Ocurrió un error al restaurar el cobro');
+                        toast.error('Ocurrió un error al restaurar el ingreso');
                         console.error(error);
                     }
                 });
@@ -114,7 +114,7 @@ function AccionRestaurar({ anulado }: { anulado: PagoAnulado }) {
 }
 
 const columnasAnulados: ColumnDef<PagoAnulado>[] = [
-    { id: 'fecha', header: 'Fecha del cobro', cell: ({ row }) => formatDate(row.original.pago.fecha) },
+    { id: 'fecha', header: 'Fecha del ingreso', cell: ({ row }) => formatDate(row.original.pago.fecha) },
     { id: 'cliente', header: 'Cliente', cell: ({ row }) => <CeldaCliente pago={row.original.pago} /> },
     { id: 'monto', header: 'Monto', cell: ({ row }) => <CeldaMonto pago={row.original.pago} /> },
     { id: 'servicio', header: 'Servicio', cell: ({ row }) => nombreServicio(row.original.pago) },

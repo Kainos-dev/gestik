@@ -29,7 +29,7 @@ export function TipoCambioMensualGate({ mesesPendientes }: { mesesPendientes: Me
                     <div className="flex items-center gap-3">
                         <AlertTriangle className="h-5 w-5 shrink-0 text-amber-600" />
                         <p className="text-sm">
-                            No se pudo obtener la cotización del dólar blue de un mes con cobros en USD: hay que
+                            No se pudo obtener la cotización del dólar blue de un mes con ingresos en USD: hay que
                             cargarla a mano para generar su reparto de sueldo/gastos/ahorro
                             {mesesPendientes.length > 1 ? ` (y ${mesesPendientes.length - 1} mes(es) más en cola)` : ''}.
                         </p>

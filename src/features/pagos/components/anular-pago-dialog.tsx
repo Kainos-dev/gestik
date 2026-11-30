@@ -44,11 +44,11 @@ export function AnularPagoDialog({ pago }: { pago: Pago }) {
                     toast.error(resultado.error);
                     return;
                 }
-                toast.success('Cobro anulado. Lo podés restaurar desde "Anulados".');
+                toast.success('Ingreso anulado. Lo podés restaurar desde "Anulados".');
                 setOpen(false);
                 router.refresh();
             } catch (error) {
-                toast.error('Ocurrió un error al anular el cobro');
+                toast.error('Ocurrió un error al anular el ingreso');
                 console.error(error);
             }
         });
@@ -61,14 +61,14 @@ export function AnularPagoDialog({ pago }: { pago: Pago }) {
         <Dialog open={open} onOpenChange={cambiarApertura}>
             <DialogTrigger
                 render={
-                    <Button variant="ghost" size="icon" aria-label="Anular cobro">
+                    <Button variant="ghost" size="icon" aria-label="Anular ingreso">
                         <Ban className="h-4 w-4 text-destructive" />
                     </Button>
                 }
             />
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>¿Anular este cobro?</DialogTitle>
+                    <DialogTitle>¿Anular este ingreso?</DialogTitle>
                     <DialogDescription>
                         {pago.clienteNombre} · {formatCurrency(pago.montoPagado, pago.monedaPago)} · {formatDate(pago.fecha)}
                         {servicio ? ` · ${servicio}` : ''}
@@ -91,7 +91,7 @@ export function AnularPagoDialog({ pago }: { pago: Pago }) {
                     <Textarea
                         id={`motivo-${pago.id}`}
                         rows={2}
-                        placeholder="Ej: cobro de prueba, cargado por error"
+                        placeholder="Ej: ingreso de prueba, cargado por error"
                         value={motivo}
                         onChange={(e) => setMotivo(e.target.value)}
                     />
@@ -101,7 +101,7 @@ export function AnularPagoDialog({ pago }: { pago: Pago }) {
                         Cancelar
                     </Button>
                     <Button variant="destructive" onClick={confirmar} disabled={isPending || !motivoValido}>
-                        {isPending ? 'Anulando...' : 'Anular cobro'}
+                        {isPending ? 'Anulando...' : 'Anular ingreso'}
                     </Button>
                 </div>
             </DialogContent>

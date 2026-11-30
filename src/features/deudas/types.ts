@@ -1,5 +1,6 @@
 // src/features/deudas/types.ts
 import { Moneda } from '@/lib/moneda';
+import type { ORIGENES_FONDOS } from '@/features/gastos/schema';
 
 export interface Integrante {
     id: string;
@@ -12,7 +13,14 @@ export interface Integrante {
     updatedAt: Date;
 }
 
-export function mapIntegrante(row: any): Integrante {
+export function mapIntegrante(row: {
+    id: Integrante['id'];
+    nombre: Integrante['nombre'];
+    activo: Integrante['activo'];
+    cantidad_deudas?: string;
+    created_at: Integrante['createdAt'];
+    updated_at: Integrante['updatedAt'];
+}): Integrante {
     return {
         id: row.id,
         nombre: row.nombre,
@@ -45,7 +53,21 @@ export interface Deuda {
     updatedAt: Date;
 }
 
-export function mapDeuda(row: any): Deuda {
+export function mapDeuda(row: {
+    id: Deuda['id'];
+    integrante_id: Deuda['integranteId'];
+    integrante_nombre?: Deuda['integranteNombre'] | null;
+    descripcion: Deuda['descripcion'];
+    monto_total: string;
+    moneda: Deuda['moneda'];
+    monto_repuesto?: string;
+    fecha: Deuda['fecha'];
+    notas: Deuda['notas'];
+    eliminada_at?: Deuda['eliminadaAt'];
+    deuda_reemplazo_id?: Deuda['deudaReemplazoId'];
+    created_at: Deuda['createdAt'];
+    updated_at: Deuda['updatedAt'];
+}): Deuda {
     return {
         id: row.id,
         integranteId: row.integrante_id,
@@ -64,6 +86,8 @@ export function mapDeuda(row: any): Deuda {
 }
 
 export interface ReposicionDeuda {
+    origenFondos: (typeof ORIGENES_FONDOS)[number];
+    anulacionReversible: boolean;
     anuladaAt: Date | null;
     motivoAnulacion: string | null;
     id: string;
@@ -77,8 +101,24 @@ export interface ReposicionDeuda {
     createdAt: Date;
 }
 
-export function mapReposicionDeuda(row: any): ReposicionDeuda {
+export function mapReposicionDeuda(row: {
+    origen_fondos?: ReposicionDeuda['origenFondos'];
+    anulacion_reversible?: ReposicionDeuda['anulacionReversible'];
+    anulada_at?: ReposicionDeuda['anuladaAt'];
+    motivo_anulacion?: ReposicionDeuda['motivoAnulacion'];
+    id: ReposicionDeuda['id'];
+    deuda_id: ReposicionDeuda['deudaId'];
+    monto: string;
+    moneda_pago: ReposicionDeuda['monedaPago'];
+    monto_pagado: string;
+    tipo_cambio: string | null;
+    fecha: ReposicionDeuda['fecha'];
+    notas: ReposicionDeuda['notas'];
+    created_at: ReposicionDeuda['createdAt'];
+}): ReposicionDeuda {
     return {
+        origenFondos: row.origen_fondos ?? 'CUENTA',
+        anulacionReversible: row.anulacion_reversible ?? false,
         anuladaAt: row.anulada_at ?? null,
         motivoAnulacion: row.motivo_anulacion ?? null,
         id: row.id,

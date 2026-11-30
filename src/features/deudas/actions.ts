@@ -10,8 +10,9 @@ import {
     DeudaInput,
     ReposicionDeudaSchema,
     ReposicionDeudaInput,
+    MotivoAnulacionReposicionSchema,
 } from './schema';
-import { calcularMontoReposicion } from './services';
+import { calcularMontoReposicion, REPOSICIONES_DE_CONVERSION } from './services';
 import { resolverCotizacionBlue } from '@/lib/cotizacion-dolar';
 import { dateToSqlDateString } from '@/lib/utils';
 
@@ -198,8 +199,8 @@ export async function reponerDeuda(deudaId: string, data: ReposicionDeudaInput):
     // Volver a comprobar la deuda bajo bloqueo por si se archivó o cambió
     // mientras se resolvía la cotización.
     const { rowCount } = await pool.query(
-        `INSERT INTO reposiciones_deuda (deuda_id, monto, moneda_pago, monto_pagado, tipo_cambio, fecha, notas)
-     SELECT d.id, $2, $3, $4, $5, $6, $7
+        `INSERT INTO reposiciones_deuda (deuda_id, monto, moneda_pago, monto_pagado, tipo_cambio, fecha, notas, origen_fondos)
+     SELECT d.id, $2, $3, $4, $5, $6, $7, $9
      FROM deudas d
      WHERE d.id = $1 AND d.eliminada_at IS NULL AND d.moneda = $8
      FOR UPDATE`,
@@ -212,10 +213,78 @@ export async function reponerDeuda(deudaId: string, data: ReposicionDeudaInput):
             reposicion.fecha,
             reposicion.notas ?? null,
             deuda.moneda,
+            reposicion.origenFondos,
         ]
     );
     if (!rowCount) return { ok: false, error: 'La deuda se archivó o cambió de moneda. Volvé a abrir el formulario.' };
 
     revalidarDeudas();
     return { ok: true, tipoCambio, montoAcreditado: monto };
+}
+
+export async function anularReposicion(deudaId: string, id: string, motivo?: string): Promise<ResultadoAccion> {
+    const parsed = MotivoAnulacionReposicionSchema.safeParse(motivo);
+    if (!parsed.success) return { ok: false, error: 'El motivo admite hasta 2000 caracteres' };
+    return cambiarEstadoReposicion(deudaId, id, false, parsed.data || null);
+}
+
+export async function restaurarReposicion(deudaId: string, id: string): Promise<ResultadoAccion> {
+    return cambiarEstadoReposicion(deudaId, id, true, null);
+}
+
+async function cambiarEstadoReposicion(
+    deudaId: string, id: string, restaurar: boolean, motivo: string | null
+): Promise<ResultadoAccion> {
+    if (REPOSICIONES_DE_CONVERSION.includes(id)) {
+        return { ok: false, error: 'Esta reposición pertenece a una corrección histórica' };
+    }
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        // El alta de reposiciones también toma este bloqueo de la deuda.
+        const { rows: [deuda] } = await client.query(
+            'SELECT moneda, eliminada_at, deuda_reemplazo_id FROM deudas WHERE id = $1 FOR UPDATE',
+            [deudaId]
+        );
+        if (!deuda || deuda.eliminada_at || deuda.deuda_reemplazo_id) {
+            await client.query('ROLLBACK');
+            return { ok: false, error: 'La deuda está archivada o ya no existe' };
+        }
+
+        const { rowCount } = await client.query(
+            `UPDATE reposiciones_deuda r
+             SET anulada_at = CASE WHEN $3 THEN NULL ELSE now() END,
+                 motivo_anulacion = $4,
+                 anulacion_reversible = NOT $3
+             WHERE r.id = $1 AND r.deuda_id = $2
+               AND (
+                 (NOT $3 AND r.anulada_at IS NULL)
+                 OR ($3 AND r.anulada_at IS NOT NULL AND r.anulacion_reversible
+                     AND (r.moneda_pago = $5) = (r.tipo_cambio IS NULL)
+                     AND r.monto <= (
+                         SELECT d.monto_total - COALESCE(SUM(a.monto), 0)
+                         FROM deudas d LEFT JOIN reposiciones_deuda a
+                           ON a.deuda_id = d.id AND a.anulada_at IS NULL
+                         WHERE d.id = r.deuda_id GROUP BY d.id
+                     ))
+               )`,
+            [id, deudaId, restaurar, motivo, deuda.moneda]
+        );
+        if (!rowCount) {
+            await client.query('ROLLBACK');
+            return { ok: false, error: restaurar
+                ? 'La reposición no se puede restaurar. Revisá su estado, la moneda y el saldo pendiente de la deuda.'
+                : 'La reposición ya estaba anulada o no existe' };
+        }
+        await client.query('COMMIT');
+    } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+    } finally {
+        client.release();
+    }
+
+    revalidarDeudas();
+    return { ok: true };
 }

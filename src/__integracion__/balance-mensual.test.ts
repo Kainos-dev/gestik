@@ -176,9 +176,11 @@ describe.skipIf(!URL_PRUEBAS)('Balance Mensual contra la base local', async () =
             throw new Error('DolarAPI caída (simulada)');
         }) as unknown as typeof fetch;
 
-        it('consulta la API real de DolarAPI, guarda la venta y la reutiliza durante 30 minutos', async () => {
+        it('guarda la venta recibida de DolarAPI y la reutiliza durante 30 minutos', async () => {
             await pool.query(`DELETE FROM cotizaciones_dolar_cripto`);
-            const real = await obtenerCotizacionCripto();
+            const real = await obtenerCotizacionCripto({
+                fetcher: async () => respuesta(1600, new Date().toISOString()),
+            });
             expect(real).not.toBeNull();
             expect(real!.venta).toBeGreaterThan(0);
             expect(real!.desactualizada).toBe(false);

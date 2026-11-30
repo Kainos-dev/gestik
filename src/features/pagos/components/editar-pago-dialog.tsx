@@ -16,16 +16,16 @@ export function EditarPagoDialog({ pago, clientes }: { pago: Pago; clientes: Cli
         <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger
                 render={
-                    <Button variant="ghost" size="icon" aria-label="Editar cobro">
+                    <Button variant="ghost" size="icon" aria-label="Editar ingreso">
                         <Pencil className="h-4 w-4" />
                     </Button>
                 }
             />
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Editar Cobro</DialogTitle>
+                    <DialogTitle>Editar Ingreso</DialogTitle>
                 </DialogHeader>
-                {/* Se monta al abrir: el formulario arranca siempre con los datos actuales del cobro. */}
+                {/* Se monta al abrir: el formulario arranca siempre con los datos actuales del ingreso. */}
                 {open && <PagoForm clientes={clientes} pago={pago} onSuccess={() => setOpen(false)} />}
             </DialogContent>
         </Dialog>

@@ -28,7 +28,7 @@ export async function crearCliente(data: ClienteInput) {
         ]
     );
 
-    revalidatePath('/clientes');
+    revalidatePath('/clientes-y-servicios');
 }
 
 export async function editarCliente(id: string, data: ClienteUpdateInput) {
@@ -59,6 +59,5 @@ export async function editarCliente(id: string, data: ClienteUpdateInput) {
         ]
     );
 
-    revalidatePath('/clientes');
-    revalidatePath(`/clientes/${id}`);
+    revalidatePath('/clientes-y-servicios');
 }

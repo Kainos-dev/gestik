@@ -91,7 +91,7 @@ export function DetalleFacturado({ cargos }: { cargos: CargoFacturadoMes[] }) {
 }
 
 export function DetalleCobrado({ pagos }: { pagos: Pago[] }) {
-    if (pagos.length === 0) return <Vacio texto="Todavía no hay cobros este mes." />;
+    if (pagos.length === 0) return <Vacio texto="Todavía no hay ingresos este mes." />;
 
     return (
         <table className="w-full text-sm">

@@ -38,7 +38,7 @@ type Conversion = { ok: true; monto: number; moneda: Moneda; tipoCambio: number 
 // nada contra qué convertir: se acredita tal cual en la moneda que pagó.
 //
 // Servicio en USD cobrado en ARS: la cotización la decide el servidor (blue
-// venta del día del cobro), nunca el navegador — cualquier tipoCambio que
+// venta del día del ingreso), nunca el navegador — cualquier tipoCambio que
 // llegue en el formulario se ignora. Se guarda con el pago y no se recalcula:
 // al editar, si no cambió ni la fecha ni el servicio ni la moneda, se
 // conserva la cotización con la que se registró.
@@ -191,11 +191,11 @@ export async function editarPago(id: string, data: PagoInput): Promise<Resultado
             [id]
         );
         anterior = rows[0];
-        if (!anterior) return { ok: false, error: 'El cobro no existe o fue anulado' };
+        if (!anterior) return { ok: false, error: 'El ingreso no existe o fue anulado' };
         conversion = await resolverConversion(parsed, anterior);
     } catch (error) {
         console.error('Error al resolver la conversión del pago:', error);
-        return { ok: false, error: 'No se pudo calcular el cobro. Probá de nuevo.' };
+        return { ok: false, error: 'No se pudo calcular el ingreso. Probá de nuevo.' };
     }
     if (!conversion.ok) return conversion;
 
@@ -214,7 +214,7 @@ export async function editarPago(id: string, data: PagoInput): Promise<Resultado
         );
         if (!historial.rowCount) {
             await client.query('ROLLBACK');
-            return { ok: false, error: 'El cobro cambió o se anuló mientras lo editabas. Volvé a abrirlo.' };
+            return { ok: false, error: 'El ingreso cambió o se anuló mientras lo editabas. Volvé a abrirlo.' };
         }
 
         await client.query(
@@ -245,7 +245,7 @@ export async function editarPago(id: string, data: PagoInput): Promise<Resultado
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
         console.error('Error al editar el pago:', error);
-        return { ok: false, error: 'Ocurrió un error al guardar el cobro' };
+        return { ok: false, error: 'Ocurrió un error al guardar el ingreso' };
     } finally {
         client.release();
     }
@@ -257,11 +257,11 @@ export async function editarPago(id: string, data: PagoInput): Promise<Resultado
 
 // ─── Anulación y restauración ───────────────────────────────────────────────
 //
-// Anular saca el cobro de "pagos" y guarda la fila completa (to_jsonb, sin
+// Anular saca el ingreso de "pagos" y guarda la fila completa (to_jsonb, sin
 // pasar por JavaScript: los numeric conservan toda su precisión) en
 // registros_anulados, en una sola transacción. Como todo lo demás — cargos,
 // saldo del servicio, caja, Balance Mensual, Gestión — se calcula en vivo
-// desde "pagos", el cobro deja de contar en todos lados a la vez, sin que
+// desde "pagos", el ingreso deja de contar en todos lados a la vez, sin que
 // ninguna consulta necesite un filtro nuevo. Restaurar lo vuelve a insertar
 // idéntico (mismo id, fecha, montos y cotización histórica).
 //
@@ -289,7 +289,7 @@ export async function anularPago(id: string, motivo: string): Promise<ResultadoA
         const { rows } = await client.query(`SELECT cliente_id FROM pagos WHERE id = $1 FOR UPDATE`, [id]);
         if (!rows[0]) {
             await client.query('ROLLBACK');
-            return { ok: false, error: 'Ese cobro ya fue anulado o no existe' };
+            return { ok: false, error: 'Ese ingreso ya fue anulado o no existe' };
         }
         clienteId = rows[0].cliente_id;
 
@@ -299,14 +299,14 @@ export async function anularPago(id: string, motivo: string): Promise<ResultadoA
             [id, motivoValido.data]
         );
         const borrado = await client.query(`DELETE FROM pagos WHERE id = $1`, [id]);
-        if (borrado.rowCount !== 1) throw new Error('No se pudo sacar el cobro de pagos');
+        if (borrado.rowCount !== 1) throw new Error('No se pudo sacar el ingreso de pagos');
         await client.query('COMMIT');
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
         // 23505: el índice único dice que ya estaba archivado (doble anulación simultánea).
-        if ((error as { code?: string }).code === '23505') return { ok: false, error: 'Ese cobro ya fue anulado' };
-        console.error('Error al anular el cobro:', error);
-        return { ok: false, error: 'Ocurrió un error al anular el cobro' };
+        if ((error as { code?: string }).code === '23505') return { ok: false, error: 'Ese ingreso ya fue anulado' };
+        console.error('Error al anular el ingreso:', error);
+        return { ok: false, error: 'Ocurrió un error al anular el ingreso' };
     } finally {
         client.release();
     }
@@ -333,7 +333,7 @@ export async function restaurarPago(registroAnuladoId: string): Promise<Resultad
         const archivado = rows[0];
         if (!archivado) {
             await client.query('ROLLBACK');
-            return { ok: false, error: 'No se encontró el cobro anulado' };
+            return { ok: false, error: 'No se encontró el ingreso anulado' };
         }
         clienteId = archivado.cliente_id;
 
@@ -379,9 +379,9 @@ export async function restaurarPago(registroAnuladoId: string): Promise<Resultad
         await client.query('COMMIT');
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});
-        if ((error as { code?: string }).code === '23505') return { ok: false, error: 'Ese cobro ya está restaurado' };
-        console.error('Error al restaurar el cobro:', error);
-        return { ok: false, error: 'Ocurrió un error al restaurar el cobro' };
+        if ((error as { code?: string }).code === '23505') return { ok: false, error: 'Ese ingreso ya está restaurado' };
+        console.error('Error al restaurar el ingreso:', error);
+        return { ok: false, error: 'Ocurrió un error al restaurar el ingreso' };
     } finally {
         client.release();
     }

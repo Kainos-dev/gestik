@@ -47,10 +47,9 @@ export async function crearServicio(data: ServicioInput) {
     [parsed.clienteId, rows[0].id, parsed.fechaInicio, vencimientoCargo, parsed.precio, parsed.moneda],
   );
 
-  revalidatePath("/servicios");
+  revalidatePath('/clientes-y-servicios');
   revalidatePath("/pagos");
   revalidatePath("/gestion");
-  revalidatePath(`/clientes/${parsed.clienteId}`);
 }
 
 export async function editarServicio(id: string, data: ServicioInput) {
@@ -178,10 +177,9 @@ export async function editarServicio(id: string, data: ServicioInput) {
     );
   }
 
-  revalidatePath("/servicios");
+  revalidatePath('/clientes-y-servicios');
   revalidatePath("/pagos");
   revalidatePath("/gestion");
-  revalidatePath(`/clientes/${parsed.clienteId}`);
 }
 
 
@@ -189,7 +187,16 @@ export async function editarServicio(id: string, data: ServicioInput) {
 // snake_case, con "modalidad_pago" del cliente sumado por JOIN en los
 // callers) y avanza su proximo_vencimiento. Compartido entre la renovación
 // manual (un ciclo) y la automática (posible catch-up de varios ciclos).
-async function renovarUnCiclo(servicio: any, precio: number): Promise<Date> {
+async function renovarUnCiclo(servicio: {
+  id: string;
+  cliente_id: string;
+  proximo_vencimiento: Date | null;
+  fecha_inicio: Date;
+  frecuencia: import('./types').FrecuenciaServicio;
+  vence_fin_de_mes: boolean;
+  modalidad_pago: import('@/features/clients/types').ModalidadPago;
+  moneda: import('@/lib/moneda').Moneda;
+}, precio: number): Promise<Date> {
   const fechaBase = servicio.proximo_vencimiento ?? servicio.fecha_inicio;
   const nuevoVencimiento = calcularProximoVencimiento(
     new Date(fechaBase),
@@ -235,7 +242,7 @@ export async function renovarServicio(servicioId: string, nuevoPrecio?: number) 
   const precio = nuevoPrecio ?? Number(servicio.precio);
   await renovarUnCiclo(servicio, precio);
 
-  revalidatePath('/servicios');
+  revalidatePath('/clientes-y-servicios');
   revalidatePath('/pagos');
   revalidatePath('/gestion');
 }
@@ -278,7 +285,7 @@ export async function renovarServiciosVencidos() {
   }
 
   if (cargosCreados > 0) {
-    revalidatePath('/servicios');
+    revalidatePath('/clientes-y-servicios');
     revalidatePath('/pagos');
     revalidatePath('/gestion');
   }

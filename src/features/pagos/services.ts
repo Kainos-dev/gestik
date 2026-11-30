@@ -31,7 +31,7 @@ export function calcularMontoAcreditado(
 
 /**
  * Servicio en USD cobrado en pesos: la cotización no la escribe el usuario,
- * sale sola del dólar blue venta del día del cobro (ver resolverConversion
+ * sale sola del dólar blue venta del día del ingreso (ver resolverConversion
  * en pagos/actions.ts). El caso inverso (servicio en ARS cobrado en USD)
  * sigue con el tipo de cambio manual de siempre.
  */
@@ -40,7 +40,7 @@ export function usaCotizacionAutomatica(monedaServicio: Moneda, monedaPago: Mone
 }
 
 /**
- * Cuántos USD del servicio cubre un cobro de "montoArs" pesos al blue venta
+ * Cuántos USD del servicio cubre un ingreso de "montoArs" pesos al blue venta
  * "cotizacion", redondeado a centavos — lo que se muestra es exactamente lo
  * que queda guardado en pagos.monto. null si los datos no sirven (nunca un
  * número inventado).
@@ -58,7 +58,7 @@ export function calcularSaldoRestante(saldoPendiente: number, equivalente: numbe
 
 // ─── Anulación y restauración ───────────────────────────────────────────────
 
-/** Lo mínimo del cobro archivado que hace falta para decidir si se puede restaurar. */
+/** Lo mínimo del ingreso archivado que hace falta para decidir si se puede restaurar. */
 export interface CobroArchivado {
     clienteId: string;
     servicioId: string | null;
@@ -70,38 +70,38 @@ export interface ContextoRestauracion {
     yaRestaurado: boolean;
     cobroYaActivo: boolean; // existe en pagos una fila con el mismo id
     clienteExiste: boolean;
-    servicio: { clienteId: string; moneda: Moneda } | null; // null si no existe (o el cobro no tenía)
+    servicio: { clienteId: string; moneda: Moneda } | null; // null si no existe (o el ingreso no tenía)
     hayCobroIgualActivo: boolean; // mismo cliente/servicio/fecha/monto/moneda: probablemente se volvió a cargar
 }
 
 /**
- * Decide si restaurar un cobro anulado es seguro. Restaurar lo vuelve a
+ * Decide si restaurar un ingreso anulado es seguro. Restaurar lo vuelve a
  * insertar tal cual (mismo monto acreditado y misma cotización histórica),
  * así que se rechaza cualquier situación en la que eso lo contaría dos veces
  * o lo acreditaría en una moneda que el servicio ya no usa.
  */
 export function evaluarRestauracion(
-    cobro: CobroArchivado,
+    ingreso: CobroArchivado,
     ctx: ContextoRestauracion
 ): { ok: true } | { ok: false; error: string } {
-    if (ctx.yaRestaurado || ctx.cobroYaActivo) return { ok: false, error: 'Ese cobro ya está restaurado' };
-    if (!ctx.clienteExiste) return { ok: false, error: 'El cliente del cobro ya no existe' };
-    if (cobro.servicioId) {
-        if (!ctx.servicio) return { ok: false, error: 'El servicio del cobro ya no existe. Registralo de nuevo sin servicio.' };
-        if (ctx.servicio.clienteId !== cobro.clienteId) {
-            return { ok: false, error: 'El servicio del cobro ahora pertenece a otro cliente' };
+    if (ctx.yaRestaurado || ctx.cobroYaActivo) return { ok: false, error: 'Ese ingreso ya está restaurado' };
+    if (!ctx.clienteExiste) return { ok: false, error: 'El cliente del ingreso ya no existe' };
+    if (ingreso.servicioId) {
+        if (!ctx.servicio) return { ok: false, error: 'El servicio del ingreso ya no existe. Registralo de nuevo sin servicio.' };
+        if (ctx.servicio.clienteId !== ingreso.clienteId) {
+            return { ok: false, error: 'El servicio del ingreso ahora pertenece a otro cliente' };
         }
-        if (ctx.servicio.moneda !== cobro.moneda) {
+        if (ctx.servicio.moneda !== ingreso.moneda) {
             return {
                 ok: false,
-                error: `El servicio ahora se cobra en ${ctx.servicio.moneda} y el cobro se acreditó en ${cobro.moneda}. Registralo de nuevo.`,
+                error: `El servicio ahora se cobra en ${ctx.servicio.moneda} y el ingreso se acreditó en ${ingreso.moneda}. Registralo de nuevo.`,
             };
         }
     }
     if (ctx.hayCobroIgualActivo) {
         return {
             ok: false,
-            error: 'Ya hay un cobro igual activo (mismo cliente, servicio, fecha y monto). Restaurarlo lo contaría dos veces.',
+            error: 'Ya hay un ingreso igual activo (mismo cliente, servicio, fecha y monto). Restaurarlo lo contaría dos veces.',
         };
     }
     return { ok: true };

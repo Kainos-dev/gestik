@@ -23,7 +23,7 @@ export const FRECUENCIAS_GASTO = ['MENSUAL', 'MENSUAL_30_DIAS', 'ANUAL'] as cons
 export const ESTADOS_GASTO_FIJO = ['ACTIVO', 'PAUSADO', 'FINALIZADO'] as const;
 // De dónde sale la plata de un gasto — refleja el enum "origen_fondos" de
 // Postgres (migración agregar-origen-fondos-a-gastos).
-export const ORIGENES_FONDOS = ['CUENTA', 'CAJA_AHORRO'] as const;
+export const ORIGENES_FONDOS = ['CUENTA', 'CAJA_AHORRO', 'ARQ'] as const;
 
 // Gasto fijo: el compromiso recurrente (Adobe, hosting, etc.)
 export const GastoFijoSchema = z.object({
@@ -34,7 +34,11 @@ export const GastoFijoSchema = z.object({
     frecuencia: z.enum(FRECUENCIAS_GASTO),
     fechaInicio: z.coerce.date(),
     estado: z.enum(ESTADOS_GASTO_FIJO).optional(),
+    origenFondos: z.enum(ORIGENES_FONDOS).optional(),
     notas: optionalString(2000),
+}).refine((g) => g.origenFondos !== 'CAJA_AHORRO' || g.moneda === 'ARS', {
+    message: 'La Caja de Ahorro solo admite gastos en pesos',
+    path: ['origenFondos'],
 });
 
 export type GastoFijoInput = z.input<typeof GastoFijoSchema>;
@@ -53,10 +57,10 @@ export const GastoSchema = z.object({
     // ahorro es sólo en pesos (ver ahorro_mes_ars), así que un gasto en USD
     // tiene que salir de la cuenta — el server action lo vuelve a validar
     // con la moneda ya resuelta (puede venir heredada de un gasto fijo).
-    origenFondos: z.enum(ORIGENES_FONDOS, { error: 'Elegí si se paga con la cuenta o con la caja de ahorro' }),
+    origenFondos: z.enum(ORIGENES_FONDOS, { error: 'Elegí una cuenta de pago' }),
     notas: optionalString(2000),
 }).refine((g) => !(g.origenFondos === 'CAJA_AHORRO' && g.moneda !== 'ARS'), {
-    message: 'La caja de ahorro es en pesos: un gasto en USD tiene que salir de la cuenta',
+    message: 'La caja de ahorro es en pesos: para un gasto en USD elegí Mercado Pago o ARQ',
     path: ['origenFondos'],
 });
 

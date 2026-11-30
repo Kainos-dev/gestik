@@ -39,6 +39,10 @@ export function TarjetaSueldos({
     const [porcentaje, setPorcentaje] = useState('');
     const [desde, setDesde] = useState<Date | undefined>(undefined);
 
+    const mesIngresos = reparto ? new Date(reparto.mes) : null;
+    const mesSueldo = mesIngresos
+        ? new Date(Date.UTC(mesIngresos.getUTCFullYear(), mesIngresos.getUTCMonth() + 1, 1))
+        : null;
     const hoy = new Date();
     const vigenteHoy = porcentajeVigente(porcentajes, hoy);
     const inicioMesActual = inicioDeMesUtc(hoy).getTime();
@@ -85,16 +89,16 @@ export function TarjetaSueldos({
                 <Card size="sm" className="h-full gap-2 transition-colors hover:bg-muted/50">
                     <CardHeader>
                         <CardTitle className="text-sm font-medium text-muted-foreground lg:text-[clamp(0.875rem,1.6vh,1.0625rem)]">
-                            {reparto
-                                ? `Sueldos (${pct(reparto.porcentajeSueldos)} de los Ingresos de ${nombreMes(reparto.mes)})`
+                            {mesSueldo
+                                ? `Sueldos de ${nombreMes(mesSueldo)}`
                                 : `Sueldos (${pct(vigenteHoy)})`}
                         </CardTitle>
                     </CardHeader>
                     <CardContent className="mt-auto space-y-0.5">
                         <p className="text-2xl font-semibold lg:text-[clamp(1.5rem,3.6vh,2.75rem)]">{reparto ? formatCurrency(reparto.sueldosArs, 'ARS') : '—'}</p>
                         <p className="text-xs text-muted-foreground">
-                            {reparto
-                                ? `Calculado sobre lo Facturado en ${mesAnio(reparto.mes)}.`
+                            {reparto && mesIngresos
+                                ? `${pct(reparto.porcentajeSueldos)} de los Ingresos de ${nombreMes(mesIngresos)}.`
                                 : 'Todavía no hay ningún reparto cerrado.'}{' '}
                             {proximoCambio
                                 ? `Desde ${mesAnio(proximoCambio.vigenteDesde)}: ${pct(proximoCambio.porcentaje)}.`

@@ -1,6 +1,6 @@
 // src/features/gastos/queries.ts
 import { pool } from '@/lib/db';
-import { GastoFijo, mapGastoFijo, Gasto, mapGasto } from './types';
+import { GastoFijo, mapGastoFijo, Gasto, GastoAnulado, mapGasto } from './types';
 import { MONEDAS, Moneda } from '@/lib/moneda';
 
 export async function getGastosFijos(): Promise<GastoFijo[]> {
@@ -76,4 +76,22 @@ export async function getTotalGastosMes(): Promise<TotalPorMoneda[]> {
     );
     const mapa = new Map(rows.map((r) => [r.moneda, Number(r.total)]));
     return MONEDAS.map((moneda) => ({ moneda, total: mapa.get(moneda) ?? 0 }));
+}
+
+export async function getGastosAnulados(): Promise<GastoAnulado[]> {
+    const { rows } = await pool.query(
+        `SELECT g.*, gf.nombre AS gasto_fijo_nombre, ra.id AS registro_anulado_id,
+                ra.motivo, ra.anulado_at
+         FROM registros_anulados ra
+         CROSS JOIN LATERAL jsonb_populate_record(NULL::gastos, ra.datos) g
+         LEFT JOIN gastos_fijos gf ON gf.id = g.gasto_fijo_id
+         WHERE ra.tabla = 'gastos' AND ra.restaurado_at IS NULL
+         ORDER BY ra.anulado_at DESC`
+    );
+    return rows.map((row) => ({
+        ...mapGasto(row),
+        registroAnuladoId: row.registro_anulado_id,
+        motivo: row.motivo,
+        anuladoAt: row.anulado_at,
+    }));
 }

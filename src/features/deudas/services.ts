@@ -54,3 +54,10 @@ export function calcularMontoReposicion(
 
     return montoPagado;
 }
+// Reposiciones usadas para simular el traslado de saldo de noviembre de 2026.
+// Protegerlas incluso en bases donde la corrección aún no se haya aplicado.
+export const REPOSICIONES_DE_CONVERSION = [
+    'c0aba612-f549-415b-823a-adf1732bc3d2',
+    'cf193f2b-b34f-4e8c-b6ac-dbbd7e466682',
+    'b919fafe-c9c7-49eb-8c40-0d42012fd754',
+];

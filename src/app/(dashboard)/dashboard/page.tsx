@@ -6,6 +6,8 @@ import {
     getCajaDeAhorro,
     getDisponibleEnCuenta,
     getMovimientosAhorro,
+    getSaldoArq,
+    getMovimientosArq,
     getMovimientosCuenta,
     getMesesPendientesDeReparto,
     getRepartosMensuales,
@@ -72,6 +74,8 @@ export default async function DashboardPage() {
         cajaDeAhorro,
         movimientosCuenta,
         movimientosAhorro,
+        arq,
+        movimientosArq,
         porcentajesSueldo,
         gastosFijos,
         cotizacionArq,
@@ -87,6 +91,8 @@ export default async function DashboardPage() {
         getCajaDeAhorro(),
         getMovimientosCuenta(),
         getMovimientosAhorro(),
+        getSaldoArq(),
+        getMovimientosArq(),
         getPorcentajesSueldo(),
         getGastosFijos(),
         obtenerCotizacionCripto(), // estimación del costo de ARQ para los gastos fijos en USD
@@ -153,13 +159,16 @@ export default async function DashboardPage() {
                 porcentajesSueldo={porcentajesSueldo}
                 gastosFijosDelMes={calcularGastosFijosDelMes(gastosFijos, mesActual, cotizacionArq?.venta ?? null)}
                 cotizacion={cotizacionArq}
+                cajaDeAhorro={cajaDeAhorro}
+                movimientosAhorro={movimientosAhorro}
             />
 
             <SaldosCuentaYAhorro
                 disponible={disponibleEnCuenta}
-                cajaDeAhorro={cajaDeAhorro}
+                arq={arq}
                 movimientosCuenta={movimientosCuenta}
-                movimientosAhorro={movimientosAhorro}
+                movimientosArq={movimientosArq}
+                cotizacion={cotizacionArq}
             />
         </div>
     );

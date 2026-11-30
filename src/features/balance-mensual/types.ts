@@ -24,7 +24,21 @@ export interface RepartoMensual {
     createdAt: Date;
 }
 
-export function mapRepartoMensual(row: any): RepartoMensual {
+export function mapRepartoMensual(row: {
+    id: RepartoMensual['id'];
+    mes: RepartoMensual['mes'];
+    facturado_ars: string;
+    facturado_usd: string;
+    facturado_usd_en_ars: string;
+    tipo_cambio: string | null;
+    sueldos_ars: string;
+    sueldos_usd: string;
+    gastos_deudas_ars: string;
+    gastos_deudas_usd: string;
+    ahorro_mes_ars: string;
+    porcentaje_sueldos: string;
+    created_at: RepartoMensual['createdAt'];
+}): RepartoMensual {
     return {
         id: row.id,
         mes: row.mes,
@@ -64,6 +78,7 @@ export type TipoMovimientoSaldo =
     | 'SALDO_INICIAL'
     | 'INGRESO'
     | 'RETIRO'
+    | 'TRANSFERENCIA'
     | 'PAGO'
     | 'GASTO_FIJO'
     | 'GASTO'
@@ -74,20 +89,26 @@ export interface MovimientoSaldo {
     tipo: TipoMovimientoSaldo;
     fecha: Date;
     nombre: string | null;
-    monedaOriginal: Moneda;
+    monedaOriginal: Moneda | 'USDC';
+    monedaSaldo: 'ARS' | 'USDC';
     montoOriginal: number;
     tipoCambio: number | null;
     monto: number | null;
     saldo: number;
 }
 
-export function mapMovimientoSaldo(row: any): MovimientoSaldo {
+export function mapMovimientoSaldo(row: {
+    id: string; tipo: TipoMovimientoSaldo; fecha: Date; nombre: string | null;
+    moneda_original: MovimientoSaldo['monedaOriginal']; moneda_saldo: MovimientoSaldo['monedaSaldo'];
+    monto_original: string; tipo_cambio: string | null; monto: string | null; saldo: string | null;
+}): MovimientoSaldo {
     return {
         id: row.id,
         tipo: row.tipo,
         fecha: row.fecha,
         nombre: row.nombre,
         monedaOriginal: row.moneda_original,
+        monedaSaldo: row.moneda_saldo,
         montoOriginal: Number(row.monto_original),
         tipoCambio: row.tipo_cambio !== null ? Number(row.tipo_cambio) : null,
         monto: row.monto !== null ? Number(row.monto) : null,

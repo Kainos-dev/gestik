@@ -198,10 +198,10 @@ export function ServicioForm({
         </div>
       </div>
 
-      {/* Día de cobro: sólo tiene sentido si el servicio se repite. */}
+      {/* Día de ingreso: sólo tiene sentido si el servicio se repite. */}
       {frecuenciaSeleccionada !== "UNICO" && (
         <div className="space-y-1.5">
-          <Label htmlFor="venceFinDeMes">Día de cobro *</Label>
+          <Label htmlFor="venceFinDeMes">Fecha de vencimiento *</Label>
           <Controller
             name="venceFinDeMes"
             control={control}

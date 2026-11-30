@@ -15,7 +15,7 @@ import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { EditarGastoFijoDialog } from './edit-gasto-fijo-dialog';
 import { Button } from '@/components/ui/button';
-import { CATEGORIA_GASTO_LABELS, FRECUENCIA_GASTO_LABELS } from '@/lib/constants';
+import { CATEGORIA_GASTO_LABELS, FRECUENCIA_GASTO_LABELS, ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
 import { MontoConMoneda } from '@/components/shared/monto-con-moneda';
 
@@ -32,13 +32,17 @@ function AccionRegistrar({ gastoFijo }: { gastoFijo: GastoFijo }) {
             onClick={() => {
                 const periodo = gastoFijo.proximoVencimiento ? formatDate(gastoFijo.proximoVencimiento) : 'este período';
                 const confirmado = window.confirm(
-                    `¿Registrar "${gastoFijo.nombre}" (${periodo})?\n\nSe va a generar un nuevo gasto y el próximo vencimiento va a avanzar al siguiente período.`,
+                    `¿Registrar "${gastoFijo.nombre}" (${periodo})?\n\nSe va a registrar en ${ORIGEN_FONDOS_LABELS[gastoFijo.origenFondos]} y el próximo vencimiento va a avanzar al siguiente período.`,
                 );
                 if (!confirmado) return;
 
                 startTransition(async () => {
                     try {
-                        await registrarGastoDelMes(gastoFijo.id);
+                        const resultado = await registrarGastoDelMes(gastoFijo.id, gastoFijo.proximoVencimiento);
+                        if (!resultado.ok) {
+                            toast.error(resultado.error);
+                            return;
+                        }
                         toast.success('Gasto del período registrado');
                     } catch (error) {
                         toast.error('Ocurrió un error al registrar el gasto');

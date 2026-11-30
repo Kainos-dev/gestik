@@ -1,5 +1,5 @@
 // src/app/(dashboard)/pagos/page.tsx
-// La ruta sigue siendo /pagos, pero en la app la sección se llama "Cobros"
+// La ruta sigue siendo /pagos, pero en la app la sección se llama "Ingresos"
 // (dinero recibido de clientes), igual que en el menú lateral.
 import { getPagos, getPagosAnulados } from '@/features/pagos/queries';
 import { getClientes } from '@/features/clients/queries';
@@ -18,12 +18,12 @@ export default async function PagosPage() {
 
     return (
         <div className="space-y-4">
-            <h1 className="text-2xl font-semibold">Cobros</h1>
+            <h1 className="text-2xl font-semibold">Ingresos</h1>
 
             <Tabs defaultValue="cargos">
                 <TabsList>
                     <TabsTrigger value="cargos">Cargos</TabsTrigger>
-                    <TabsTrigger value="recibidos">Cobros Recibidos</TabsTrigger>
+                    <TabsTrigger value="recibidos">Ingresos Recibidos</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="cargos" className="space-y-4 pt-4">

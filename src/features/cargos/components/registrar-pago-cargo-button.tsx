@@ -30,10 +30,10 @@ export function RegistrarPagoCargoButton({
 
     return (
         <Dialog open={open} onOpenChange={setOpen}>
-            <DialogTrigger render={<Button variant="outline" size="sm">Registrar cobro</Button>} />
+            <DialogTrigger render={<Button variant="outline" size="sm">Registrar ingreso</Button>} />
             <DialogContent>
                 <DialogHeader>
-                    <DialogTitle>Registrar Cobro</DialogTitle>
+                    <DialogTitle>Registrar Ingreso</DialogTitle>
                 </DialogHeader>
                 <PagoForm
                     clientes={clientes}

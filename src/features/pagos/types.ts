@@ -23,7 +23,25 @@ export interface Pago {
     updatedAt: Date;
 }
 
-export function mapPago(row: any): Pago {
+export function mapPago(row: {
+    id: Pago['id'];
+    cliente_id: Pago['clienteId'];
+    cliente_nombre?: Pago['clienteNombre'] | null;
+    cliente_color?: Pago['clienteColor'] | null;
+    servicio_id: Pago['servicioId'];
+    servicio_nombre?: Pago['servicioNombre'] | null;
+    fecha: Pago['fecha'];
+    monto: string;
+    moneda: Pago['moneda'];
+    moneda_pago: Pago['monedaPago'];
+    monto_pagado: string;
+    tipo_cambio: string | null;
+    metodo_pago: Pago['metodoPago'];
+    comprobante_url: Pago['comprobanteUrl'];
+    notas: Pago['notas'];
+    created_at: Pago['createdAt'];
+    updated_at: Pago['updatedAt'];
+}): Pago {
     return {
         id: row.id,
         clienteId: row.cliente_id,
@@ -54,7 +72,7 @@ export interface PagoAnulado {
     pago: Pago;
 }
 
-export function mapPagoAnulado(row: Parameters<typeof mapPago>[0]): PagoAnulado {
+export function mapPagoAnulado(row: Parameters<typeof mapPago>[0] & { registro_anulado_id: string; motivo: string; anulado_at: Date }): PagoAnulado {
     return {
         registroAnuladoId: row.registro_anulado_id,
         motivo: row.motivo,

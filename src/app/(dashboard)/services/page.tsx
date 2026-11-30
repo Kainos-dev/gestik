@@ -1,22 +1,16 @@
-// src/app/(dashboard)/servicios/page.tsx
-import { getServicios } from "@/features/services/queries";
-import { getClientes } from "@/features/clients/queries";
-import { ServiciosTable } from "@/features/services/components/services-table";
-import { NuevoServicioDialog } from "@/features/services/components/new-service-dialog";
+import { redirect } from 'next/navigation';
 
-export default async function ServiciosPage() {
-  const [servicios, clientes] = await Promise.all([
-    getServicios(),
-    getClientes(),
-  ]);
-
-  return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Servicios</h1>
-        <NuevoServicioDialog clientes={clientes} />
-      </div>
-      <ServiciosTable servicios={servicios} clientes={clientes} />
-    </div>
-  );
+export default async function RutaAnterior({
+    searchParams,
+}: {
+    searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+    const query = new URLSearchParams();
+    for (const [nombre, valor] of Object.entries(await searchParams)) {
+        for (const elemento of Array.isArray(valor) ? valor : valor === undefined ? [] : [valor]) {
+            query.append(nombre, elemento);
+        }
+    }
+    query.set('tab', 'servicios');
+    redirect(`/clientes-y-servicios?${query}`);
 }
