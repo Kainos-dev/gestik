@@ -105,6 +105,10 @@ export const CATEGORIA_GASTO_LABELS: Record<string, string> = {
   OFICINA: 'Oficina',
   OTRO: 'Otros',
 };
+export const MODALIDAD_PAGO_LABELS: Record<string, string> = {
+  AUTOMATICO: 'Débito Automático',
+  MANUAL: 'Pago Manual',
+};
 export const ORIGEN_FONDOS_LABELS: Record<string, string> = {
   CUENTA: 'Mercado Pago',
   CAJA_AHORRO: 'Caja de Ahorro',

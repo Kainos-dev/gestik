@@ -82,6 +82,11 @@ async function leerUltima(): Promise<FilaCotizacionCripto | null> {
     return { venta: Number(rows[0].venta), actualizadaAt: rows[0].actualizada_at, obtenidaAt: rows[0].obtenida_at };
 }
 
+/** El último valor guardado, sin consultar la API (no demora la pantalla). */
+export async function getUltimaCotizacionCripto(ahora: Date = new Date()): Promise<CotizacionCripto | null> {
+    return evaluarCotizacion(await leerUltima(), { ahora, fallo: false });
+}
+
 async function traerDeLaApi(fetcher: typeof fetch): Promise<{ compra: number; venta: number; actualizadaAt: Date }> {
     const res = await fetcher(URL_DOLAR_CRIPTO, { cache: 'no-store', signal: AbortSignal.timeout(TIMEOUT_MS) });
     if (!res.ok) throw new Error(`${URL_DOLAR_CRIPTO} respondió ${res.status}`);

@@ -38,6 +38,17 @@ export function numeroDeCuota(primera: Date, fecha: Date): number {
     return (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth() + 1;
 }
 
+/** ¿El plan ya tiene alguna cuota registrada, anulada o con su vencimiento creado? Entonces no cambia ni se elimina. */
+export function tieneCuotasGeneradas(gasto: {
+    cuotasPagadas: number;
+    cuotasAnuladas: number;
+    vencimientos: { numeroCuota: number | null }[];
+}): boolean {
+    return (
+        gasto.cuotasPagadas + gasto.cuotasAnuladas > 0 || gasto.vencimientos.some((v) => v.numeroCuota !== null)
+    );
+}
+
 /** Lo que se paga en "fecha": la cuota de ese mes o, si no es un plan, el monto de siempre. */
 export function montoDelPago(
     gasto: { monto: number; montoTotal: number | null; cuotas: number | null; fechaInicio: Date },

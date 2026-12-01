@@ -2,9 +2,24 @@
 import { Moneda } from '@/lib/moneda';
 import { estadoEfectivo, hoyEnArgentina } from '@/features/services/calendario';
 import type { PeriodoDesactivado } from '@/features/vigencia/periodos';
-import { ORIGENES_FONDOS } from './schema';
+import { MODALIDADES_PAGO, ORIGENES_FONDOS } from './schema';
 
 export type OrigenFondos = (typeof ORIGENES_FONDOS)[number];
+
+// AUTOMATICO: el cron registra el gasto en su fecha. Es una presunción: sin
+// integración con el banco, nadie confirma que el débito se haya hecho.
+// MANUAL: el cron crea un vencimiento, y recién se descuenta al registrar el pago.
+export type ModalidadPago = (typeof MODALIDADES_PAGO)[number];
+
+// Vencimiento ya creado de un gasto fijo manual. El estado se calcula: está
+// pagado si un gasto vigente lo tiene asociado.
+export interface VencimientoGastoFijo {
+    vencimiento: string; // "YYYY-MM-DD"
+    monto: number;
+    moneda: Moneda; // la de cuando se creó, aunque después cambie la del gasto fijo
+    numeroCuota: number | null;
+    estado: 'PENDIENTE' | 'PAGADO' | 'DESCARTADO';
+}
 
 export type CategoriaGasto =
     | 'SOFTWARE'
@@ -30,6 +45,9 @@ export interface GastoFijo {
     moneda: Moneda;
     frecuencia: FrecuenciaGasto;
     origenFondos: OrigenFondos;
+    modalidadPago: ModalidadPago;
+    vencimientos: VencimientoGastoFijo[]; // los ya creados (ver pagosPendientes en vencimientos.ts)
+    yaGenero: boolean; // tiene algún gasto (aunque esté anulado) o vencimiento
     fechaInicio: Date;
     proximoVencimiento: Date | null;
     fechaFin: string | null; // "YYYY-MM-DD", último día (inclusive); null = sin finalización
@@ -49,8 +67,10 @@ export interface GastoFijo {
     updatedAt: Date;
 }
 
-// Gasto ya registrado después de la finalización elegida, o desde la desactivación
+// Gasto ya registrado (o vencimiento manual sin pagar) después de la
+// finalización elegida, o desde la desactivación
 export interface GastoPosterior {
+    pendiente?: true; // todavía no se pagó
     id: string;
     fecha: string; // "YYYY-MM-DD"
     monto: number;
@@ -72,6 +92,9 @@ export function mapGastoFijo(row: {
     moneda: GastoFijo['moneda'];
     frecuencia: GastoFijo['frecuencia'];
     origen_fondos: GastoFijo['origenFondos'];
+    modalidad_pago: GastoFijo['modalidadPago'];
+    vencimientos: GastoFijo['vencimientos'];
+    ya_genero: boolean;
     fecha_inicio: GastoFijo['fechaInicio'];
     proximo_vencimiento: GastoFijo['proximoVencimiento'];
     fecha_fin: GastoFijo['fechaFin'];
@@ -94,6 +117,9 @@ export function mapGastoFijo(row: {
         moneda: row.moneda,
         frecuencia: row.frecuencia,
         origenFondos: row.origen_fondos,
+        modalidadPago: row.modalidad_pago,
+        vencimientos: row.vencimientos,
+        yaGenero: row.ya_genero,
         fechaInicio: row.fecha_inicio,
         proximoVencimiento: row.proximo_vencimiento,
         fechaFin: row.fecha_fin,

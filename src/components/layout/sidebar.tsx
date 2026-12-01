@@ -1,10 +1,11 @@
 // src/components/layout/sidebar.tsx
 'use client';
 
+import type { ReactNode } from 'react';
 import Link, { useLinkStatus } from 'next/link';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
-import { LayoutDashboard, Users, CreditCard, Receipt, TrendingUp } from 'lucide-react';
+import { Bell, LayoutDashboard, Users, CreditCard, Receipt, TrendingUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useMobileNav } from './mobile-nav-context';
 
@@ -14,6 +15,7 @@ const NAV_ITEMS = [
     { href: '/pagos', label: 'Ingresos', icon: CreditCard },
     { href: '/gastos', label: 'Gastos', icon: Receipt },
     { href: '/gestion', label: 'Gestión General', icon: TrendingUp },
+    { href: '/avisos', label: 'Avisos', icon: Bell },
 ];
 
 // Barra fina arriba de todo desde que se toca una sección hasta que llega su
@@ -34,7 +36,7 @@ function BarraDeCarga() {
     );
 }
 
-export function Sidebar() {
+export function Sidebar({ contadorAvisos }: { contadorAvisos: ReactNode }) {
     const pathname = usePathname();
     const { open, close } = useMobileNav();
 
@@ -66,8 +68,9 @@ export function Sidebar() {
                                 key={href}
                                 href={href}
                                 onClick={close}
+                                data-activo={active}
                                 className={cn(
-                                    'flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
+                                    'group flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors',
                                     active
                                         ? 'bg-primary text-primary-foreground'
                                         : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -75,6 +78,7 @@ export function Sidebar() {
                             >
                                 <Icon className="h-4 w-4" />
                                 {label}
+                                {href === '/avisos' && contadorAvisos}
                                 <BarraDeCarga />
                             </Link>
                         );

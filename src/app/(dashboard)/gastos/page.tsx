@@ -1,5 +1,5 @@
 // src/app/(dashboard)/gastos/page.tsx
-import { getGastosFijos, getGastos, getGastosAnulados } from '@/features/gastos/queries';
+import { getGastosFijosDelRequest, getGastos, getGastosAnulados } from '@/features/gastos/queries';
 import {
     getDeudas,
     getIntegrantes,
@@ -23,7 +23,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 export default async function GastosPage() {
     const [gastosFijos, gastos, gastosAnulados, deudas, integrantes, integrantesActivos, reposicionesPorDeuda, totalesDeudas, cotizacion] =
         await Promise.all([
-            getGastosFijos(),
+            getGastosFijosDelRequest(),
             getGastos(),
             getGastosAnulados(),
             getDeudas(),

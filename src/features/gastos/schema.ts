@@ -31,6 +31,9 @@ export const FRECUENCIAS_GASTO = ['MENSUAL', 'MENSUAL_30_DIAS', 'ANUAL'] as cons
 // Postgres (migración agregar-origen-fondos-a-gastos).
 export const ORIGENES_FONDOS = ['CUENTA', 'CAJA_AHORRO', 'ARQ'] as const;
 
+// Refleja el enum "modalidad_pago_gasto" de Postgres.
+export const MODALIDADES_PAGO = ['AUTOMATICO', 'MANUAL'] as const;
+
 // Gasto fijo: el compromiso recurrente (Adobe, hosting, etc.)
 export const GastoFijoSchema = z.object({
     nombre: z.string().trim().min(2, 'El nombre debe tener al menos 2 caracteres').max(120),
@@ -53,6 +56,8 @@ export const GastoFijoSchema = z.object({
     // tienen sus propias acciones (desactivarGastoFijo y reactivarGastoFijo).
     estado: z.literal('FINALIZADO').optional(),
     origenFondos: z.enum(ORIGENES_FONDOS).optional(),
+    // Sin valor, queda la que tenía (o AUTOMATICO si es nuevo).
+    modalidadPago: z.enum(MODALIDADES_PAGO).optional(),
     // "notas" no se carga ni se edita: la columna conserva las que existan.
 }).refine((g) => g.origenFondos !== 'CAJA_AHORRO' || g.moneda === 'ARS', {
     message: 'La Caja de Ahorro solo admite gastos en pesos',
@@ -70,6 +75,18 @@ export const GastoFijoSchema = z.object({
 
 export type GastoFijoInput = z.input<typeof GastoFijoSchema>;
 export type GastoFijoDatos = z.output<typeof GastoFijoSchema>;
+
+// Pago de un vencimiento manual. El vencimiento se identifica por su fecha
+// porque puede no estar creado todavía (pago adelantado, o antes del cron).
+export const PagoManualSchema = z.object({
+    gastoFijoId: z.string().min(1),
+    vencimiento: z.iso.date('Vencimiento inválido'),
+    fecha: z.coerce.date({ error: 'Elegí la fecha del pago' }),
+    monto: zImporte({ mensaje: 'El monto debe ser mayor a 0' }),
+    origenFondos: z.enum(ORIGENES_FONDOS, { error: 'Elegí una cuenta de pago' }),
+});
+
+export type PagoManualInput = z.input<typeof PagoManualSchema>;
 
 // Gasto: cada salida de plata real (puntual, o la cuota de un gasto fijo)
 export const GastoSchema = z.object({

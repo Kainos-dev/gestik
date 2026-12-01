@@ -3,6 +3,7 @@
 
 import { pool } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
+import { refrescarAvisos } from '@/features/avisos/refrescar';
 import {
     IntegranteSchema,
     IntegranteInput,
@@ -25,6 +26,7 @@ function revalidarDeudas() {
     revalidatePath('/gastos');
     revalidatePath('/gestion');
     revalidatePath('/dashboard');
+    refrescarAvisos();
 }
 
 // ─── Integrantes ────────────────────────────────────────────────────────────

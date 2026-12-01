@@ -56,8 +56,19 @@ export function calcularMontoReposicion(
 }
 // Reposiciones usadas para simular el traslado de saldo de noviembre de 2026.
 // Protegerlas incluso en bases donde la corrección aún no se haya aplicado.
+// Gestión General no las cuenta como devoluciones: no salió plata.
 export const REPOSICIONES_DE_CONVERSION = [
     'c0aba612-f549-415b-823a-adf1732bc3d2',
     'cf193f2b-b34f-4e8c-b6ac-dbbd7e466682',
     'b919fafe-c9c7-49eb-8c40-0d42012fd754',
+];
+
+// Devoluciones que podrían corresponder a gastos fijos ya registrados (así
+// estarían contadas dos veces), sin confirmar. Gestión General las sigue
+// contando y lo aclara. Al confirmar cada una: si está repetida hay que
+// excluirla del cálculo; si no, sacarla de esta lista.
+export const REPOSICIONES_A_REVISAR = [
+    'a3660dce-c6bb-4eb7-bbd0-3bc14cad9b6c',
+    '7625e3a9-5646-464f-81ca-233ee864560a',
+    '429e9469-d73b-4a72-813b-327c917cdae8',
 ];

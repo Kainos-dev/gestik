@@ -1,9 +1,9 @@
 // src/features/gastos/components/gasto-form.tsx
 'use client';
 
-import { useForm, Controller } from 'react-hook-form';
+import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useTransition } from 'react';
+import { useState, useTransition } from 'react';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 
@@ -25,7 +25,15 @@ import {
 } from '@/components/ui/select';
 import { CATEGORIA_GASTO_LABELS, ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { MONEDAS } from '@/lib/moneda';
+import { formatDate } from '@/lib/utils';
+import { parsearImporte } from '@/lib/importe';
 import { DatePicker } from '@/components/shared/date-picker';
+
+// El importe llega como texto mientras se escribe y como número al enviar.
+function parsearImporteTexto(monto: unknown): string {
+    const importe = parsearImporte(monto);
+    return importe.ok ? String(importe.valor) : '';
+}
 
 interface GastoFormProps {
     gasto?: Gasto; // si viene, es edición
@@ -36,6 +44,8 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
     const esEdicion = Boolean(gasto);
+    // Pago manual pendiente al que se parece el gasto, y con qué datos se avisó.
+    const [parecido, setParecido] = useState<{ nombre: string; vencimiento: string; clave: string } | null>(null);
 
     const {
         register,
@@ -60,7 +70,13 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
         },
     });
 
+    const claveDe = (g: Pick<GastoInput, 'descripcion' | 'monto' | 'moneda'>) =>
+        `${g.descripcion.trim()}|${parsearImporteTexto(g.monto)}|${g.moneda}`;
+    const [descripcion, monto, moneda] = useWatch({ control, name: ['descripcion', 'monto', 'moneda'] });
+    const parecidoVigente = parecido?.clave === claveDe({ descripcion, monto, moneda }) ? parecido : null;
+
     function onSubmit(data: GastoInput) {
+        const clave = claveDe(data);
         startTransition(async () => {
             try {
                 if (esEdicion && gasto) {
@@ -72,7 +88,11 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
                     }
                     toast.success('Gasto actualizado');
                 } else {
-                    await crearGasto(data);
+                    const resultado = await crearGasto(data, parecido?.clave === clave);
+                    if (!resultado.ok) {
+                        setParecido({ ...resultado.parecido, clave });
+                        return;
+                    }
                     toast.success('Gasto registrado');
                 }
                 router.refresh();
@@ -186,8 +206,22 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
                 <Textarea id="notas" rows={3} {...register('notas')} />
             </div>
 
+            {parecidoVigente && (
+                <div role="alert" className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
+                    Se parece al pago pendiente de <strong>{parecidoVigente.nombre}</strong>, que vence el{' '}
+                    {formatDate(parecidoVigente.vencimiento)}. Si es ése, no lo cargues acá: registralo desde Gastos
+                    Fijos o Avisos, para que no quede pendiente ni se descuente dos veces.
+                </div>
+            )}
+
             <Button type="submit" disabled={isPending} className="w-full">
-                {isPending ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Registrar gasto'}
+                {isPending
+                    ? 'Guardando...'
+                    : esEdicion
+                      ? 'Guardar cambios'
+                      : parecidoVigente
+                        ? 'Es otro gasto: registrarlo igual'
+                        : 'Registrar gasto'}
             </Button>
         </form>
     );

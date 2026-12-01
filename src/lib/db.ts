@@ -1,5 +1,8 @@
 // src/lib/db.ts
-import { Pool } from 'pg';
+import { Pool, type PoolClient } from 'pg';
+
+// Para las consultas que también se usan dentro de una transacción.
+export type Consultable = Pick<Pool | PoolClient, 'query'>;
 
 const globalForDb = globalThis as unknown as { pool?: Pool };
 

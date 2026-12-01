@@ -1,5 +1,5 @@
 // src/features/balance-mensual/queries.ts
-import { pool } from '@/lib/db';
+import { pool, type Consultable } from '@/lib/db';
 import { getCargosFacturadoMes } from '@/features/dashboard/queries';
 import { sqlCotizacionBlueVenta } from '@/lib/cotizacion-dolar';
 import { PorcentajeSueldo } from './services';
@@ -265,4 +265,42 @@ export async function getSaldoArq(): Promise<{ ars: number; usdc: number }> {
 
 export function getMovimientosArq(): Promise<MovimientoSaldo[]> {
     return getMovimientos('ARQ');
+}
+
+// Lo que se movió un día en una cuenta y moneda. Mercado Pago y Caja de Ahorro
+// se llevan sólo en pesos; ARQ, en pesos y USDC por separado.
+export interface DiaDeCuenta {
+    moneda: 'ARS' | 'USDC';
+    fecha: string; // "YYYY-MM-DD", puede ser futura
+    total: number | null; // null = hay dólares sin cotización
+    debitoAutomatico: boolean; // ese día hubo un débito automático de un gasto fijo
+}
+
+/**
+ * Movimientos por día de una cuenta, del más viejo al más nuevo. Salen de la
+ * misma lista que las tarjetas de Balance Mensual, así que suman lo mismo.
+ * null = la cuenta todavía no tiene saldo inicial.
+ */
+export async function getMovimientosPorDia(
+    cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ',
+    db: Consultable = pool
+): Promise<DiaDeCuenta[] | null> {
+    const { rows } = await db.query(
+        `WITH ${sqlMovimientos(cuenta)}
+         SELECT ${cuenta === 'ARQ' ? 'm.moneda_original' : "'ARS'"} AS moneda, m.fecha::text AS fecha,
+                SUM(m.monto) AS total, bool_or(m.monto IS NULL) AS falta_cotizacion,
+                bool_or(m.tipo = 'GASTO_FIJO' AND g.vencimiento_id IS NULL) AS debito_automatico,
+                (SELECT desde FROM inicio) IS NOT NULL AS tiene_inicio
+         FROM movimientos m
+         LEFT JOIN gastos g ON m.tipo = 'GASTO_FIJO' AND g.id = m.id
+         GROUP BY 1, 2
+         ORDER BY 2`
+    );
+    if (cuenta !== 'ARQ' && !rows[0]?.tiene_inicio) return null;
+    return rows.map((r) => ({
+        moneda: r.moneda,
+        fecha: r.fecha,
+        total: r.falta_cotizacion ? null : Number(r.total),
+        debitoAutomatico: r.debito_automatico,
+    }));
 }

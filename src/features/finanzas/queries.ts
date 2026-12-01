@@ -5,38 +5,6 @@ import { calcularEstadoCargo } from '@/features/cargos/services';
 import { EstadoCargo } from '@/features/cargos/types';
 import { MONEDAS, Moneda } from '@/lib/moneda';
 
-export interface IngresoMes {
-    mes: string; // "2026-03"
-    moneda: Moneda;
-    total: number;
-}
-
-export async function getIngresosPorMes(): Promise<IngresoMes[]> {
-    const { rows } = await pool.query(
-        `SELECT to_char(date_trunc('month', fecha), 'YYYY-MM') AS mes, moneda, SUM(monto) AS total
-     FROM pagos
-     WHERE fecha >= date_trunc('month', CURRENT_DATE) - INTERVAL '5 months'
-     GROUP BY 1, 2
-     ORDER BY 1`
-    );
-
-    // Completamos los meses sin pagos con $0 (para no "esconder" meses
-    // flojos) y cada mes con las dos monedas, aunque una no tenga movimiento.
-    const mapa = new Map(rows.map((r) => [`${r.mes}:${r.moneda}`, Number(r.total)]));
-    const resultado: IngresoMes[] = [];
-    const hoy = new Date();
-
-    for (let i = 5; i >= 0; i--) {
-        const fecha = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
-        const key = `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}`;
-        for (const moneda of MONEDAS) {
-            resultado.push({ mes: key, moneda, total: mapa.get(`${key}:${moneda}`) ?? 0 });
-        }
-    }
-
-    return resultado;
-}
-
 export interface IngresoCliente {
     clienteId: string;
     clienteNombre: string;

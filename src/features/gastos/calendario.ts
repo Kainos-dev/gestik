@@ -109,22 +109,62 @@ export function cuentaEnMes(gasto: CalendarioGastoFijo, inicioMes: Date): boolea
     return !desactivadoEn(gasto.periodos, dateToSqlDateString(new Date(mesSiguiente.getTime() - 1)));
 }
 
+const DIA_MS = 24 * 60 * 60 * 1000;
+const mesDe = (fecha: Date) => fecha.getUTCFullYear() * 12 + fecha.getUTCMonth();
+
+/**
+ * Primer pago de la programación "nuevo" que no repite nada de lo ya generado.
+ * "proximoAnterior" es el primero sin generar de la programación anterior: todo
+ * lo previo ya se generó (o se omitió a propósito), y el pago nuevo tiene que
+ * reemplazar a ése y no a uno anterior.
+ *
+ * - Desde mensual (o de anual a otra frecuencia): el primero del mes de
+ *   "proximoAnterior" en adelante. Los meses previos ya están cubiertos.
+ * - Desde cada 30 días, o de anual a anual: el más cercano a "proximoAnterior"
+ *   (hasta medio ciclo antes). Con cada 30 días, además, nunca en el mismo mes
+ *   que el último generado.
+ */
+export function primerPagoSinRepetir(
+    proximoAnterior: Date,
+    frecuenciaAnterior: FrecuenciaGasto,
+    nuevo: ReglaDePago
+): Date {
+    const repite = (pago: Date): boolean => {
+        if (pago >= proximoAnterior) return false;
+        if (frecuenciaAnterior === 'MENSUAL_30_DIAS') {
+            const ultimo = new Date(proximoAnterior.getTime() - 30 * DIA_MS);
+            return pago.getTime() <= proximoAnterior.getTime() - 15 * DIA_MS || mesDe(pago) <= mesDe(ultimo);
+        }
+        if (frecuenciaAnterior === 'ANUAL' && nuevo.frecuencia === 'ANUAL') {
+            return pago.getTime() <= proximoAnterior.getTime() - 182 * DIA_MS;
+        }
+        return mesDe(pago) < mesDe(proximoAnterior);
+    };
+    let pago = siguientePago(new Date(nuevo.fechaInicio), nuevo);
+    while (repite(pago)) pago = siguientePago(pago, nuevo);
+    return pago;
+}
+
 /**
  * proximo_vencimiento que le queda a un gasto fijo al editarlo. Sólo se
  * recalcula si cambió el ciclo (frecuencia o día de inicio): si no, queda el
- * guardado, que fue avanzando con cada gasto (pisarlo haría que el cron vuelva
- * a generar gastos ya pagados).
+ * guardado, que fue avanzando con cada pago. Si ya se generó alguno, nunca
+ * vuelve atrás (ver primerPagoSinRepetir): si no, el cron registraría otra vez
+ * los meses ya pagados.
  */
 export function proximoVencimientoAlEditar(
     actual: Pick<CalendarioGastoFijo, 'frecuencia' | 'fechaInicio' | 'proximoVencimiento'>,
-    nuevo: ReglaDePago
+    nuevo: ReglaDePago,
+    yaGenero = true
 ): Date | null {
+    const guardado = actual.proximoVencimiento && new Date(actual.proximoVencimiento);
     const cambioCiclo =
         nuevo.frecuencia !== actual.frecuencia ||
         dateToSqlDateString(new Date(nuevo.fechaInicio)) !== dateToSqlDateString(new Date(actual.fechaInicio));
-    return cambioCiclo
-        ? siguientePago(new Date(nuevo.fechaInicio), nuevo)
-        : actual.proximoVencimiento && new Date(actual.proximoVencimiento);
+    if (!cambioCiclo) return guardado;
+    return guardado && yaGenero
+        ? primerPagoSinRepetir(guardado, actual.frecuencia, nuevo)
+        : siguientePago(new Date(nuevo.fechaInicio), nuevo);
 }
 
 /**

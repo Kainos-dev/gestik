@@ -112,6 +112,51 @@ describe('proximoVencimientoAlEditar', () => {
         expect(texto(proximoVencimientoAlEditar(actual, regla('2026-11-20')))).toBe('2026-12-20');
     });
 
+    describe('nunca vuelve a generar lo que ya se generó', () => {
+        const editar = (
+            [inicio, frecuencia, proximo]: [string, FrecuenciaGasto, string],
+            [nuevoInicio, nuevaFrecuencia]: [string, FrecuenciaGasto]
+        ) =>
+            texto(
+                proximoVencimientoAlEditar(
+                    { ...regla(inicio, frecuencia), proximoVencimiento: dia(proximo) },
+                    regla(nuevoInicio, nuevaFrecuencia)
+                )
+            );
+
+        it.each<[string, [string, FrecuenciaGasto, string], [string, FrecuenciaGasto], string]>([
+            // Los dos casos que antes volvían a registrar cuatro meses pagados.
+            ['un día después', ['2026-07-15', 'MENSUAL', '2026-12-15'], ['2026-07-16', 'MENSUAL'], '2026-12-16'],
+            ['de mensual a cada 30 días', ['2026-07-15', 'MENSUAL', '2026-12-15'], ['2026-07-15', 'MENSUAL_30_DIAS'], '2026-12-12'],
+            ['un día antes', ['2026-07-15', 'MENSUAL', '2026-12-15'], ['2026-07-01', 'MENSUAL'], '2026-12-01'],
+            ['del 1 al 20, sin repetir noviembre', ['2026-07-01', 'MENSUAL', '2026-12-01'], ['2026-07-20', 'MENSUAL'], '2026-12-20'],
+            ['un inicio muy anterior', ['2026-07-15', 'MENSUAL', '2026-12-15'], ['2024-01-10', 'MENSUAL'], '2026-12-10'],
+            ['un inicio futuro', ['2026-07-15', 'MENSUAL', '2026-12-15'], ['2027-05-10', 'MENSUAL'], '2027-06-10'],
+            ['de mensual a anual', ['2026-07-15', 'MENSUAL', '2026-12-15'], ['2025-07-15', 'ANUAL'], '2027-07-15'],
+            ['cada 30 días, un día antes', ['2026-08-12', 'MENSUAL_30_DIAS', '2026-12-10'], ['2026-08-11', 'MENSUAL_30_DIAS'], '2026-12-09'],
+            ['cada 30 días a mensual, sin repetir noviembre', ['2026-08-12', 'MENSUAL_30_DIAS', '2026-12-10'], ['2026-08-26', 'MENSUAL'], '2026-12-26'],
+            ['de anual a mensual: el año ya está pagado', ['2025-03-10', 'ANUAL', '2027-03-10'], ['2025-03-10', 'MENSUAL'], '2027-03-10'],
+            ['anual, dos días después', ['2025-03-10', 'ANUAL', '2027-03-10'], ['2025-03-12', 'ANUAL'], '2027-03-12'],
+        ])('%s', (_, antes, despues, esperado) => {
+            expect(editar(antes, despues)).toBe(esperado);
+        });
+
+        it('ida y vuelta queda como estaba', () => {
+            const ida = proximoVencimientoAlEditar(
+                { ...regla('2026-07-15'), proximoVencimiento: dia('2026-12-15') },
+                regla('2026-07-16')
+            );
+            expect(
+                texto(proximoVencimientoAlEditar({ ...regla('2026-07-16'), proximoVencimiento: ida }, regla('2026-07-15')))
+            ).toBe('2026-12-15');
+        });
+
+        it('si nunca generó nada, se puede corregir el inicio hacia atrás', () => {
+            const nuevo = { ...regla('2026-11-20'), proximoVencimiento: dia('2026-12-20') };
+            expect(texto(proximoVencimientoAlEditar(nuevo, regla('2026-09-20'), false))).toBe('2026-10-20');
+        });
+    });
+
     it('al reabrir uno terminado saltea los períodos en que no estuvo vigente, e incluye el de hoy', () => {
         const reabrir = (hoy: string) =>
             texto(proximoPago({ ...actual, periodos: [periodoSinVigencia('2026-11-30', hoy)] }));

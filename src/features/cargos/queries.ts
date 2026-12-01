@@ -1,5 +1,6 @@
 // src/features/cargos/queries.ts
-import { pool } from '@/lib/db';
+import { cache } from 'react';
+import { pool, type Consultable } from '@/lib/db';
 import { Cargo, mapCargo } from './types';
 import { sqlPeriodos } from '@/features/vigencia/db';
 import { Moneda } from '@/lib/moneda';
@@ -9,8 +10,8 @@ import { Moneda } from '@/lib/moneda';
 // consumido queda disponible para el próximo cargo que se genere: así es
 // como un sobrepago se convierte en crédito para el período siguiente, sin
 // necesidad de una entidad de "crédito" aparte.
-export async function getCargos(): Promise<Cargo[]> {
-    const { rows } = await pool.query(
+export async function getCargos(db: Consultable = pool): Promise<Cargo[]> {
+    const { rows } = await db.query(
         `WITH pagos_por_servicio AS (
        SELECT servicio_id, SUM(monto) AS total_pagado
        FROM pagos
@@ -49,6 +50,9 @@ export async function getCargos(): Promise<Cargo[]> {
     );
     return rows.map(mapCargo);
 }
+
+/** Los mismos datos para todo lo que se arma en una misma visita (menú y página). */
+export const getCargosDelRequest = cache(() => getCargos());
 
 export interface SaldoCliente {
     clienteId: string;

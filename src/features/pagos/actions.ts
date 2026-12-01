@@ -3,6 +3,7 @@
 
 import { pool } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
+import { refrescarAvisos } from '@/features/avisos/refrescar';
 import { z } from 'zod';
 import { PagoSchema, PagoInput } from './schema';
 import { calcularEquivalenteUsd, calcularMontoAcreditado, evaluarRestauracion, usaCotizacionAutomatica } from './services';
@@ -95,6 +96,7 @@ function revalidarPagos(clienteId: string) {
     revalidatePath('/gestion');
     revalidatePath('/dashboard');
     revalidatePath(`/clientes/${clienteId}`);
+    refrescarAvisos();
 }
 
 // Ventana en la que un pago idéntico (mismo cliente, servicio, fecha, monto

@@ -4,6 +4,7 @@
 import { zImporte } from '@/lib/importe';
 import { pool } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
+import { refrescarAvisos } from '@/features/avisos/refrescar';
 import {
     TipoCambioMensualSchema,
     TipoCambioMensualInput,
@@ -140,6 +141,7 @@ export async function registrarMovimientoCuenta(data: MovimientoCuentaInput) {
     }
 
     revalidatePath('/dashboard');
+    refrescarAvisos(); // un ingreso o una transferencia puede cubrir un débito
     return { ok: true };
 }
 

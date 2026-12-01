@@ -4,37 +4,16 @@
 import { useState } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { Cargo } from '../types';
-import { calcularEstadoCargo } from '../services';
+import { calcularEstadoCargo, nombreServicio, totalPendientePorServicio } from '../services';
 import { BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
-import { TIPO_SERVICIO_LABELS } from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
 import { formatCurrency } from '@/lib/moneda';
 import { Cliente } from '@/features/clients/types';
 import { RegistrarPagoCargoButton } from './registrar-pago-cargo-button';
 import { QuitarCargoDialog } from './quitar-cargo-dialog';
-
-function nombreServicio(cargo: Cargo) {
-    if (cargo.servicioTipo === 'OTRO') return cargo.servicioNombrePersonalizado ?? 'Otro';
-    return TIPO_SERVICIO_LABELS[cargo.servicioTipo ?? ''] ?? cargo.servicioTipo ?? '—';
-}
-
-// El monto sugerido para "Registrar pago" es el total pendiente de TODO el
-// servicio (no solo el resto de este cargo puntual): el pago se aplica
-// oldest-first contra los cargos del servicio sin importar desde qué fila se
-// dispare, así que sugerir solo el resto de esta fila subestimaría lo que
-// realmente falta cobrar en cuanto haya más de un cargo pendiente.
-function totalPendientePorServicio(cargos: Cargo[]): Map<string, number> {
-    const mapa = new Map<string, number>();
-    for (const c of cargos) {
-        const pendiente = c.monto - c.montoCubierto;
-        if (pendiente <= 0) continue;
-        mapa.set(c.servicioId, (mapa.get(c.servicioId) ?? 0) + pendiente);
-    }
-    return mapa;
-}
 
 function columnas(clientes: Cliente[], pendientesPorServicio: Map<string, number>): ColumnDef<Cargo>[] {
     return [

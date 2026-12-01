@@ -3,7 +3,7 @@
 // (dinero recibido de clientes), igual que en el menú lateral.
 import { getPagos, getPagosAnulados } from '@/features/pagos/queries';
 import { getClientes } from '@/features/clients/queries';
-import { getCargos } from '@/features/cargos/queries';
+import { getCargosDelRequest } from '@/features/cargos/queries';
 import { PagosRecibidosPanel } from '@/features/pagos/components/pagos-recibidos-panel';
 import { CargosTable } from '@/features/cargos/components/cargos-table';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -13,7 +13,7 @@ export default async function PagosPage() {
         getPagos(),
         getPagosAnulados(),
         getClientes(),
-        getCargos(),
+        getCargosDelRequest(),
     ]);
 
     return (

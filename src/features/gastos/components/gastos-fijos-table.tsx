@@ -9,7 +9,9 @@ import { GastoFijo } from '../types';
 import { eliminarGastoFijo } from '../actions';
 import { equivalenteEnPesos } from '../services';
 import { proximoPago } from '../calendario';
-import { montoDelPago } from '../cuotas';
+import { montoDelPago, tieneCuotasGeneradas } from '../cuotas';
+import { pagoARegistrar, pagosPendientes } from '../vencimientos';
+import { PagoManualButton } from './pago-manual-dialog';
 import { hoyEnArgentina } from '@/features/services/calendario';
 import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import { formatCurrency } from '@/lib/moneda';
@@ -22,7 +24,12 @@ import { StatusBadge } from '@/components/shared/status-badge';
 import { Badge } from '@/components/ui/badge';
 import { EditarGastoFijoDialog } from './edit-gasto-fijo-dialog';
 import { Button } from '@/components/ui/button';
-import { CATEGORIA_GASTO_LABELS, FRECUENCIA_GASTO_LABELS, ORIGEN_FONDOS_LABELS } from '@/lib/constants';
+import {
+    CATEGORIA_GASTO_LABELS,
+    FRECUENCIA_GASTO_LABELS,
+    MODALIDAD_PAGO_LABELS,
+    ORIGEN_FONDOS_LABELS,
+} from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
 import { MontoConMoneda } from '@/components/shared/monto-con-moneda';
 
@@ -30,7 +37,7 @@ function AccionEliminar({ gastoFijo }: { gastoFijo: GastoFijo }) {
     const [isPending, startTransition] = useTransition();
     const esPlan = gastoFijo.cuotas !== null;
     // Con cuotas registradas (o anuladas) es un compromiso en curso: no se elimina.
-    if (esPlan && gastoFijo.cuotasPagadas + gastoFijo.cuotasAnuladas > 0) return null;
+    if (esPlan && tieneCuotasGeneradas(gastoFijo)) return null;
 
     return (
         <Button
@@ -114,6 +121,24 @@ function cuentaDePago(gastoFijo: GastoFijo): string {
     return gastoFijo.origenFondos === 'ARQ' && gastoFijo.moneda === 'USD' ? `${cuenta} · USDC` : cuenta;
 }
 
+// Los vencimientos manuales sin pagar, aunque el gasto fijo ya no esté activo.
+function PagosSinHacer({ gastoFijo }: { gastoFijo: GastoFijo }) {
+    const hoy = hoyEnArgentina();
+    return pagosPendientes(gastoFijo, hoy).map(({ vencimiento }) => (
+        <p key={vencimiento} className={vencimiento < hoy ? 'text-xs text-red-400' : 'text-xs text-amber-500'}>
+            {vencimiento < hoy ? 'Sin pagar: ' : 'Vence hoy: '}
+            {formatDate(vencimiento)}
+        </p>
+    ));
+}
+
+function AccionPagar({ gastoFijo }: { gastoFijo: GastoFijo }) {
+    const pago = pagoARegistrar(gastoFijo, hoyEnArgentina());
+    if (!pago) return null;
+    const { id, nombre, cuotas, origenFondos } = gastoFijo;
+    return <PagoManualButton gastoFijoId={id} {...{ nombre, cuotas, origenFondos, pago }} />;
+}
+
 function CeldaFinaliza({ fechaFin }: { fechaFin: string | null }) {
     if (!fechaFin) return '—';
     return fechaFin < hoyEnArgentina() ? (
@@ -154,9 +179,16 @@ const columnas = (cotizacion: CotizacionCripto | null): ColumnDef<GastoFijo>[] =
     },
     {
         id: 'cuenta',
-        accessorFn: cuentaDePago,
-        header: 'Cuenta de Pago',
-        cell: ({ row }) => <Badge variant="outline">{cuentaDePago(row.original)}</Badge>,
+        accessorFn: (g) => `${cuentaDePago(g)} ${MODALIDAD_PAGO_LABELS[g.modalidadPago]}`,
+        header: 'Cuenta y Modalidad',
+        cell: ({ row }) => (
+            <div className="space-y-1">
+                <Badge variant="outline">{cuentaDePago(row.original)}</Badge>
+                <p className="text-xs text-muted-foreground">
+                    {MODALIDAD_PAGO_LABELS[row.original.modalidadPago]}
+                </p>
+            </div>
+        ),
     },
     {
         accessorKey: 'frecuencia',
@@ -173,7 +205,12 @@ const columnas = (cotizacion: CotizacionCripto | null): ColumnDef<GastoFijo>[] =
         cell: ({ row }) => {
             // Sólo si va a generar un pago: desactivado sin fecha de reactivación o terminado, no hay próximo.
             const proximo = row.original.estado === 'ACTIVO' ? proximoPago(row.original) : null;
-            return proximo ? formatDate(proximo) : '—';
+            return (
+                <>
+                    {proximo ? formatDate(proximo) : '—'}
+                    <PagosSinHacer gastoFijo={row.original} />
+                </>
+            );
         },
     },
     {
@@ -185,10 +222,13 @@ const columnas = (cotizacion: CotizacionCripto | null): ColumnDef<GastoFijo>[] =
         id: 'acciones',
         header: '',
         cell: ({ row }) => (
-            <div className="flex items-center justify-end gap-1">
-                <EditarGastoFijoDialog gastoFijo={row.original} />
-                <BotonVigencia datos={vigenciaDeGastoFijo(row.original)} />
-                <AccionEliminar gastoFijo={row.original} />
+            <div className="flex flex-col items-end gap-1">
+                <AccionPagar gastoFijo={row.original} />
+                <div className="flex items-center justify-end gap-1">
+                    <EditarGastoFijoDialog gastoFijo={row.original} />
+                    <BotonVigencia datos={vigenciaDeGastoFijo(row.original)} />
+                    <AccionEliminar gastoFijo={row.original} />
+                </div>
             </div>
         ),
     },

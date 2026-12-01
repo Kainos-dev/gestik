@@ -4,6 +4,7 @@
 import type { PoolClient } from "pg";
 import { pool } from "@/lib/db";
 import { revalidatePath } from "next/cache";
+import { refrescarAvisos } from "@/features/avisos/refrescar";
 import { ServicioSchema, ServicioInput } from "./schema";
 import {
   CalendarioServicio,
@@ -25,6 +26,7 @@ function revalidarServicios() {
   revalidatePath("/pagos");
   revalidatePath("/gestion");
   revalidatePath("/dashboard");
+  refrescarAvisos();
 }
 
 async function enTransaccion<T>(fn: (client: PoolClient) => Promise<T>): Promise<T> {

@@ -1,5 +1,6 @@
 // src/features/cargos/services.ts
-import type { EstadoCargo } from './types';
+import type { Cargo, EstadoCargo } from './types';
+import { TIPO_SERVICIO_LABELS } from '@/lib/constants';
 import type { EstadoPagoServicio, EstadoServicio } from '@/features/services/types';
 import { cobroIncluido, estadoEfectivo, hoyEnArgentina } from '@/features/services/calendario';
 import { desactivadoEn, type PeriodoDesactivado } from '@/features/vigencia/periodos';
@@ -56,6 +57,30 @@ export function calcularEstadoCargo(
     if (montoCubierto >= monto) return 'PAGADO';
     if (dateToSqlDateString(new Date(vencimiento)) < hoy) return 'VENCIDO';
     return montoCubierto > 0 ? 'PARCIAL' : 'PENDIENTE';
+}
+
+export function nombreServicio(
+    cargo: Pick<Cargo, 'servicioTipo' | 'servicioNombrePersonalizado'>
+): string {
+    if (cargo.servicioTipo === 'OTRO') return cargo.servicioNombrePersonalizado ?? 'Otro';
+    return TIPO_SERVICIO_LABELS[cargo.servicioTipo ?? ''] ?? cargo.servicioTipo ?? '—';
+}
+
+/**
+ * Total pendiente de cada servicio: es el monto sugerido al registrar un
+ * ingreso. Es de TODO el servicio y no de un cargo puntual, porque el pago se
+ * aplica primero al cargo más viejo sin importar desde dónde se registre.
+ */
+export function totalPendientePorServicio(
+    cargos: Pick<Cargo, 'servicioId' | 'monto' | 'montoCubierto'>[]
+): Map<string, number> {
+    const mapa = new Map<string, number>();
+    for (const c of cargos) {
+        const pendiente = c.monto - c.montoCubierto;
+        if (pendiente <= 0) continue;
+        mapa.set(c.servicioId, Math.round(((mapa.get(c.servicioId) ?? 0) + pendiente) * 100) / 100);
+    }
+    return mapa;
 }
 
 /**

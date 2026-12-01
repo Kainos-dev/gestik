@@ -27,6 +27,7 @@ export interface RegistroPosterior {
     fecha: string; // "YYYY-MM-DD"
     monto: number;
     moneda: Moneda;
+    pendiente?: true; // vencimiento de un gasto manual, sin pagar
 }
 
 export type ResultadoVigencia = { ok: true } | { ok: false; error: string; posteriores?: RegistroPosterior[] };
@@ -159,10 +160,17 @@ function Contenido({ datos, reactiva, onListo }: { datos: DatosVigencia; reactiv
                         {posteriores.map((r) => (
                             <li key={r.id}>
                                 {formatDate(r.fecha)}: {formatCurrency(r.monto, r.moneda)}
+                                {r.pendiente && ' (sin pagar)'}
                             </li>
                         ))}
                     </ul>
                     <p>No se borran: se conservan y siguen contando. {datos.dondeGestionarlos}</p>
+                    {posteriores.some((r) => r.pendiente) && (
+                        <p>
+                            Los que están sin pagar siguen pendientes. Si no hay que pagarlos, descartalos desde
+                            «Registrar pago».
+                        </p>
+                    )}
                 </div>
             )}
 

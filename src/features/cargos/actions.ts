@@ -3,6 +3,7 @@
 
 import { pool } from '@/lib/db';
 import { revalidatePath } from 'next/cache';
+import { refrescarAvisos } from '@/features/avisos/refrescar';
 import { leerPeriodos } from '@/features/vigencia/db';
 import { puedeQuitarse } from './services';
 
@@ -85,5 +86,6 @@ export async function quitarCargo(id: string, motivo: string): Promise<{ ok: tru
     revalidatePath('/clientes-y-servicios');
     revalidatePath('/gestion');
     revalidatePath('/dashboard');
+    refrescarAvisos();
     return { ok: true };
 }

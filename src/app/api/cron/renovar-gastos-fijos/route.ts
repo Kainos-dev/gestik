@@ -1,5 +1,6 @@
 // src/app/api/cron/renovar-gastos-fijos/route.ts
 import { NextRequest, NextResponse } from 'next/server';
+import { sincronizarAvisosSinFallar } from '@/features/avisos/sincronizar';
 import { renovarGastosFijosVencidos } from '@/features/gastos/actions';
 
 // Llamado por el cron de Vercel (ver vercel.json), mismo esquema de auth que
@@ -17,5 +18,9 @@ export async function GET(request: NextRequest) {
     }
 
     const resultado = await renovarGastosFijosVencidos();
-    return NextResponse.json(resultado);
+    // El historial de avisos se pone al día sin que nadie entre a Gestik. Corre
+    // al final de los dos crons que generan obligaciones, en cualquier orden.
+    const avisos = await sincronizarAvisosSinFallar();
+    // Con algún error responde 500, para que se vea en los registros de Vercel.
+    return NextResponse.json({ ...resultado, avisos }, { status: resultado.errores.length > 0 ? 500 : 200 });
 }

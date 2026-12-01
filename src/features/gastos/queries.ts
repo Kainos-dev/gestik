@@ -1,11 +1,13 @@
 // src/features/gastos/queries.ts
-import { pool } from '@/lib/db';
+import { pool, type Consultable } from '@/lib/db';
 import { GastoFijo, mapGastoFijo, Gasto, GastoAnulado, mapGasto } from './types';
 import { sqlPeriodos } from '@/features/vigencia/db';
 import { MONEDAS, Moneda } from '@/lib/moneda';
+import { cache } from 'react';
 
 // fecha_fin (date) va como texto y después de *, para pisar la versión Date.
-// Una cuota anulada no vuelve a generarse: cuenta aparte hasta que se restaura.
+// Una cuota automática anulada no vuelve a generarse: cuenta aparte hasta que se
+// restaura. Una manual anulada vuelve a ser un vencimiento pendiente.
 const COLUMNAS_GASTO_FIJO = `gf.*, gf.fecha_fin::text AS fecha_fin,
        ${sqlPeriodos('gasto_fijo_id', 'gf.id')} AS periodos,
        (SELECT COUNT(*)::int FROM gastos g
@@ -14,14 +16,30 @@ const COLUMNAS_GASTO_FIJO = `gf.*, gf.fecha_fin::text AS fecha_fin,
         WHERE g.gasto_fijo_id = gf.id AND g.numero_cuota IS NOT NULL) AS total_pagado,
        (SELECT COUNT(*)::int FROM registros_anulados ra
         WHERE ra.tabla = 'gastos' AND ra.restaurado_at IS NULL AND ra.datos->>'gasto_fijo_id' = gf.id
-          AND ra.datos->>'numero_cuota' IS NOT NULL) AS cuotas_anuladas`;
+          AND ra.datos->>'numero_cuota' IS NOT NULL AND ra.datos->>'vencimiento_id' IS NULL) AS cuotas_anuladas,
+       (EXISTS (SELECT 1 FROM gastos g WHERE g.gasto_fijo_id = gf.id)
+        OR EXISTS (SELECT 1 FROM vencimientos_gasto_fijo v WHERE v.gasto_fijo_id = gf.id)
+        OR EXISTS (SELECT 1 FROM registros_anulados ra
+                   WHERE ra.tabla = 'gastos' AND ra.restaurado_at IS NULL
+                     AND ra.datos->>'gasto_fijo_id' = gf.id)) AS ya_genero,
+       COALESCE((SELECT json_agg(json_build_object(
+                     'vencimiento', v.vencimiento::text, 'monto', v.monto, 'moneda', v.moneda, 'numeroCuota', v.numero_cuota,
+                     'estado', CASE WHEN g.id IS NOT NULL THEN 'PAGADO'
+                                    WHEN v.descartado_at IS NOT NULL THEN 'DESCARTADO'
+                                    ELSE 'PENDIENTE' END) ORDER BY v.vencimiento)
+                 FROM vencimientos_gasto_fijo v
+                 LEFT JOIN gastos g ON g.vencimiento_id = v.id
+                 WHERE v.gasto_fijo_id = gf.id), '[]'::json) AS vencimientos`;
 
-export async function getGastosFijos(): Promise<GastoFijo[]> {
-    const { rows } = await pool.query(
+export async function getGastosFijos(db: Consultable = pool): Promise<GastoFijo[]> {
+    const { rows } = await db.query(
         `SELECT ${COLUMNAS_GASTO_FIJO} FROM gastos_fijos gf ORDER BY gf.proximo_vencimiento ASC NULLS LAST`
     );
     return rows.map(mapGastoFijo);
 }
+
+/** Los mismos datos para todo lo que se arma en una misma visita (menú y página). */
+export const getGastosFijosDelRequest = cache(() => getGastosFijos());
 
 export async function getGastoFijoById(id: string): Promise<GastoFijo | null> {
     const { rows } = await pool.query(`SELECT ${COLUMNAS_GASTO_FIJO} FROM gastos_fijos gf WHERE gf.id = $1`, [id]);
