@@ -1,8 +1,9 @@
 import type { OrigenFondos } from '@/features/gastos/types';
+import type { SaldoArq } from '@/features/balance-mensual/arq';
+import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import type { Moneda } from '@/lib/moneda';
 
 export type NivelAviso = 'ATENCION' | 'URGENTE';
-export type MonedaSaldo = 'ARS' | 'USDC';
 
 interface AvisoBase {
     // Identifica el asunto: siempre la misma mientras no se resuelva.
@@ -47,22 +48,28 @@ export interface AvisoPago extends AvisoBase {
 export interface DebitoProyectado {
     nombre: string;
     fecha: string; // "YYYY-MM-DD"
-    monto: number; // en la moneda de la cuenta
-    saldo: number; // el que quedaría después
+    monto: number; // en la moneda del aviso
+    saldo: number; // lo que quedaría después
+    cubierto: boolean;
 }
 
-/** Una cuenta (y moneda) que no alcanza para sus débitos automáticos. */
+/**
+ * Una cuenta que no alcanza para sus débitos automáticos. ARQ es una sola, en
+ * dólares: suma los USDC y lo que se puede convertir de los pesos (ver arq.ts).
+ */
 export interface AvisoSaldo extends AvisoBase {
     tipo: 'SALDO';
     cuenta: OrigenFondos;
-    moneda: MonedaSaldo;
+    moneda: Moneda;
     // null = no se puede comprobar (falta una cotización o el saldo inicial).
     situacion: {
-        saldo: number;
-        negativo: boolean; // un débito automático ya la dejó en negativo
+        saldo: number; // en ARQ, la capacidad estimada en dólares
+        negativo: boolean; // un débito automático ya la dejó sin fondos
         faltante7: number;
         faltante30: number;
         debitos: DebitoProyectado[]; // los de los próximos 30 días
+        // Sólo en ARQ: de qué sale la estimación.
+        arq: (SaldoArq & { cotizacion: CotizacionCripto }) | null;
     } | null;
 }
 

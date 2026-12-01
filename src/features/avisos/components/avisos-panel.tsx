@@ -23,7 +23,7 @@ import { hoyEnArgentina } from '@/features/services/calendario';
 import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { formatCurrency } from '@/lib/moneda';
 import { cn, formatDate } from '@/lib/utils';
-import { DIAS_AVISO_SALDO, DIAS_DETALLE_SALDO, DIAS_PROXIMOS_PAGOS, formatSaldo } from '../motor';
+import { DIAS_AVISO_SALDO, DIAS_DETALLE_SALDO, DIAS_PROXIMOS_PAGOS } from '../motor';
 import type { Aviso, AvisoCobro, AvisoPago, AvisoResuelto, Avisos, AvisoSaldo } from '../types';
 
 const ESTILOS = {
@@ -158,8 +158,22 @@ function FilaPago({ aviso }: { aviso: AvisoPago }) {
     );
 }
 
+const formatUsdc = (monto: number) => `${monto.toLocaleString('es-AR', { maximumFractionDigits: 6 })} USDC`;
+
+// En ARQ también en pesos, que es lo que normalmente se carga.
+function Faltante({ monto, aviso }: { monto: number; aviso: AvisoSaldo }) {
+    const venta = aviso.situacion?.arq?.cotizacion.venta;
+    return (
+        <>
+            <strong>{formatCurrency(monto, aviso.moneda)}</strong>
+            {venta && monto > 0 && <> (≈ {formatCurrency(Math.ceil(monto * venta), 'ARS')})</>}
+        </>
+    );
+}
+
 function DetalleSaldo({ aviso, situacion }: { aviso: AvisoSaldo; situacion: NonNullable<AvisoSaldo['situacion']> }) {
     const { moneda } = aviso;
+    const { arq } = situacion;
     return (
         <Dialog>
             <DialogTrigger render={<Button size="sm">Ver detalle</Button>} />
@@ -167,17 +181,31 @@ function DetalleSaldo({ aviso, situacion }: { aviso: AvisoSaldo; situacion: NonN
                 <DialogHeader>
                     <DialogTitle>{aviso.titulo}</DialogTitle>
                     <DialogDescription>
-                        Saldo en Gestik: {formatSaldo(situacion.saldo, moneda)}. No cuenta cobros que todavía no
-                        entraron ni pagos manuales sin registrar.
+                        {arq ? 'Capacidad de pago estimada' : 'Saldo en Gestik'}:{' '}
+                        {formatCurrency(situacion.saldo, moneda)}. No cuenta cobros que todavía no entraron ni pagos
+                        manuales sin registrar.
                     </DialogDescription>
                 </DialogHeader>
+                {arq && (
+                    <p className="text-sm">
+                        {formatCurrency(arq.ars, 'ARS')} a {formatCurrency(arq.cotizacion.venta, 'ARS')} por dólar
+                        {arq.usdc !== 0 && <> {arq.usdc > 0 ? 'más' : 'menos'} {formatUsdc(Math.abs(arq.usdc))}</>}.
+                        <span className="block text-xs text-muted-foreground">
+                            Dólar cripto venta del {fechaYHora(new Date(arq.cotizacion.actualizadaAt))}
+                            {arq.cotizacion.desactualizada && ' (desactualizado)'} · Es una estimación: cambia con la
+                            cotización y no incluye comisiones de ARQ.
+                        </span>
+                    </p>
+                )}
                 {situacion.debitos.length > 0 && (
                     <Table>
                         <TableHeader>
                             <TableRow>
                                 <TableHead>Débito</TableHead>
                                 <TableHead className="text-right">Monto</TableHead>
-                                <TableHead className="text-right">Saldo Proyectado</TableHead>
+                                <TableHead className="text-right">
+                                    {arq ? 'Capacidad Restante' : 'Saldo Proyectado'}
+                                </TableHead>
                             </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -188,12 +216,12 @@ function DetalleSaldo({ aviso, situacion }: { aviso: AvisoSaldo; situacion: NonN
                                         <p className="text-xs text-muted-foreground">{formatDate(d.fecha)}</p>
                                     </TableCell>
                                     <TableCell className="text-right tabular-nums">
-                                        {formatSaldo(d.monto, moneda)}
+                                        {formatCurrency(d.monto, moneda)}
                                     </TableCell>
                                     <TableCell
-                                        className={cn('text-right tabular-nums', d.saldo < 0 && 'text-red-400')}
+                                        className={cn('text-right tabular-nums', !d.cubierto && 'text-red-400')}
                                     >
-                                        {formatSaldo(d.saldo, moneda)}
+                                        {formatCurrency(d.saldo, moneda)}
                                     </TableCell>
                                 </TableRow>
                             ))}
@@ -203,16 +231,17 @@ function DetalleSaldo({ aviso, situacion }: { aviso: AvisoSaldo; situacion: NonN
                 <div className="space-y-1 text-sm">
                     <p>
                         Falta para los próximos {DIAS_AVISO_SALDO} días:{' '}
-                        <strong>{formatSaldo(situacion.faltante7, moneda)}</strong>
+                        <Faltante monto={situacion.faltante7} aviso={aviso} />
                     </p>
                     <p>
                         Falta para los próximos {DIAS_DETALLE_SALDO} días:{' '}
-                        <strong>{formatSaldo(situacion.faltante30, moneda)}</strong>
+                        <Faltante monto={situacion.faltante30} aviso={aviso} />
                     </p>
                 </div>
-                {aviso.cuenta === 'ARQ' && (
+                {arq && (
                     <p className="text-xs text-muted-foreground">
-                        Los pesos y los USDC de ARQ son saldos separados: uno no cubre los débitos del otro.
+                        ARQ convierte los pesos que hagan falta al pagar un servicio en dólares. Podés cubrir lo que
+                        falta cargando pesos o USDC.
                     </p>
                 )}
                 <p className="text-xs text-muted-foreground">
@@ -229,24 +258,25 @@ function DetalleSaldo({ aviso, situacion }: { aviso: AvisoSaldo; situacion: NonN
 
 function FilaSaldo({ aviso }: { aviso: AvisoSaldo }) {
     const { situacion, moneda } = aviso;
-    const proximo = situacion?.debitos.find((d) => d.saldo < 0);
+    const proximo = situacion?.debitos.find((d) => !d.cubierto);
     return (
         <Fila
             etiqueta={
                 !situacion
                     ? 'Saldo sin comprobar'
-                    : `${situacion.negativo ? 'Saldo negativo' : 'Saldo insuficiente'}${aviso.nivel === 'URGENTE' ? ' · Urgente' : ''}`
+                    : `${situacion.negativo ? (situacion.arq ? 'Sin fondos' : 'Saldo negativo') : 'Saldo insuficiente'}${aviso.nivel === 'URGENTE' ? ' · Urgente' : ''}`
             }
             estilo={aviso.nivel === 'URGENTE' ? 'rojo' : 'amarillo'}
             titulo={aviso.titulo}
             detalle={
                 <>
                     {aviso.detalle}.
-                    {situacion && ` Saldo: ${formatSaldo(situacion.saldo, moneda)}.`}
+                    {situacion &&
+                        ` ${situacion.arq ? 'Capacidad estimada' : 'Saldo'}: ${formatCurrency(situacion.saldo, moneda)}.`}
                     {proximo && ` No alcanza para ${proximo.nombre}, el ${formatDate(proximo.fecha)}.`}
                 </>
             }
-            monto={situacion && `Faltan ${formatSaldo(situacion.faltante7, moneda)}`}
+            monto={situacion && `Faltan ${situacion.arq ? '≈ ' : ''}${formatCurrency(situacion.faltante7, moneda)}`}
             accion={
                 situacion ? (
                     <DetalleSaldo aviso={aviso} situacion={situacion} />

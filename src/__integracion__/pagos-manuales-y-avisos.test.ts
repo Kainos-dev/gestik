@@ -12,6 +12,18 @@ if (url) {
 }
 
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
+// Sin consultar la API: la cotización cripto la fija cada prueba.
+const cripto = vi.hoisted(() => ({ venta: 1500 }));
+vi.mock('@/lib/cotizacion-cripto', () => {
+    const cotizacion = async () => ({
+        venta: cripto.venta, actualizadaAt: new Date().toISOString(), desactualizada: false,
+    });
+    return {
+        obtenerCotizacionCripto: cotizacion,
+        getCotizacionCriptoDelRequest: cotizacion,
+        getUltimaCotizacionCripto: cotizacion,
+    };
+});
 
 describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () => {
     process.env.DATABASE_URL = url;
@@ -25,6 +37,8 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
     const { getAvisos, leerAvisos, getAvisosResueltos } = await import('@/features/avisos/queries');
     const { sincronizarAvisos } = await import('@/features/avisos/sincronizar');
     const { consultarAvisos, leerEventosDeAvisos } = await import('@/features/avisos/consulta');
+    const { getCotizacionCriptoDelRequest } = await import('@/lib/cotizacion-cripto');
+    const { capacidadArqUsd, redondearCapacidad } = await import('@/features/balance-mensual/arq');
     const servicios = await import('@/features/services/actions');
     const { crearPago, anularPago, restaurarPago } = await import('@/features/pagos/actions');
     const { getDatosGestion } = await import('@/features/finanzas/gestion');
@@ -38,6 +52,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
 
     beforeEach(() => {
         vi.useFakeTimers({ toFake: ['Date'] });
+        cripto.venta = 1500;
     });
     afterEach(async () => {
         vi.useRealTimers();
@@ -456,12 +471,13 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         expect(await aviso()).toBeUndefined();
     });
 
-    it('el aviso de ARQ en USDC no se cubre con pesos: se va al cargar USDC y vuelve al gastarlos', async () => {
+    it('ARQ suma pesos y USDC: el aviso se va al cargar cualquiera, cambia con el dólar y coincide con Balance Mensual', async () => {
         el('2027-03-10');
-        const { usdc } = await getSaldoArq();
+        // Débitos que otras pruebas dejaron en el clon después de esta fecha.
+        await pool.query("DELETE FROM gastos WHERE origen_fondos = 'ARQ' AND fecha > '2027-03-10'");
         const id = await crear(base('2027-02-14', { moneda: 'USD', monto: '50000', origenFondos: 'ARQ', modalidadPago: 'AUTOMATICO' }));
         await cron();
-        const aviso = async () => (await getAvisos()).pendientes.find((a) => a.clave === 'saldo:ARQ:USDC');
+        const aviso = async () => (await getAvisos()).pendientes.find((a) => a.clave === 'saldo:ARQ');
         const cargar = async (moneda: 'ARS' | 'USDC', monto: string) => {
             const operacionId = randomUUID();
             movimientos.push(operacionId);
@@ -470,11 +486,39 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
             })).toEqual({ ok: true });
         };
 
-        expect(await aviso()).toMatchObject({ tipo: 'SALDO', moneda: 'USDC' });
-        await cargar('ARS', '900000000');
+        // Lo que informa Avisos es lo mismo que muestra Balance Mensual.
+        const primero = await aviso();
+        expect(primero).toMatchObject({
+            tipo: 'SALDO', moneda: 'USD',
+            situacion: {
+                saldo: redondearCapacidad(capacidadArqUsd(await getSaldoArq(), 1500)!),
+                arq: { ...(await getSaldoArq()), cotizacion: { venta: 1500 } },
+            },
+        });
+        await sincronizarAvisos();
+
+        const antes = await getSaldoArq();
+        await cargar('ARS', '90000000'); // US$ 60.000 a 1.500
+        expect(await aviso()).toBeUndefined();
+        expect(await getSaldoArq()).toEqual({ ...antes, ars: antes.ars + 90000000 }); // nada se convierte
+        await sincronizarAvisos();
+        expect((await pool.query("SELECT resuelto_at IS NOT NULL AS r FROM avisos WHERE clave = 'saldo:ARQ'")).rows)
+            .toEqual([{ r: true }]);
+
+        cripto.venta = 3000; // ahora los mismos pesos son US$ 30.000
         expect(await aviso()).toBeDefined();
-        await cargar('USDC', '60000');
-        if (usdc >= 0) expect(await aviso()).toBeUndefined();
+        await cargar('USDC', '40000');
+        expect(await aviso()).toBeUndefined();
+
+        // Lo cargado con fecha futura: la tarjeta ya lo incluye, Avisos espera a su fecha.
+        const futuro = randomUUID();
+        movimientos.push(futuro);
+        const [tarjeta, capacidad] = [await getSaldoArq(), (await aviso())?.tipo];
+        await registrarMovimientoCuenta({
+            operacionId: futuro, tipo: 'RETIRO', cuenta: 'ARQ', moneda: 'ARS', monto: '1', fecha: dia('2027-03-20'), descripcion: 'Prueba',
+        });
+        expect(await getSaldoArq()).toEqual({ ...tarjeta, ars: tarjeta.ars - 1 });
+        expect((await aviso())?.tipo).toBe(capacidad);
 
         // Los movimientos por día suman lo mismo que las tarjetas.
         const suma = (dias: { moneda: string; total: number | null }[] | null, moneda: string) =>
@@ -521,7 +565,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         await expect(consultarAvisos(sinPermisos)).rejects.toThrow('permiso');
         await expect(leerEventosDeAvisos(sinPermisos)).rejects.toThrow('permiso');
         // Y lo que se lee dentro de la transacción es lo mismo que ve la pantalla.
-        expect((await leerAvisos(pool)).pendientes).toEqual((await getAvisos()).pendientes);
+        expect((await leerAvisos(pool, await getCotizacionCriptoDelRequest())).pendientes).toEqual((await getAvisos()).pendientes);
     });
 
     it('si falla una lectura, no cierra ningún aviso', async () => {

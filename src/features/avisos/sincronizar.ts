@@ -1,3 +1,4 @@
+import { obtenerCotizacionCripto } from '@/lib/cotizacion-cripto';
 import { pool } from '@/lib/db';
 import { leerAvisos } from './queries';
 
@@ -18,12 +19,15 @@ export interface ResultadoSincronizacion {
  * cualquier lectura se revierte todo: nunca cierra un aviso por no poder leerlo.
  */
 export async function sincronizarAvisos(): Promise<ResultadoSincronizacion> {
+    // Así la capacidad de ARQ se actualiza todos los días con los crons, aunque
+    // nadie entre a Gestik. Nunca tira.
+    const cripto = await obtenerCotizacionCripto();
     const client = await pool.connect();
     const resultado = { abiertos: 0, actualizados: 0, resueltos: 0 };
     try {
         await client.query('BEGIN');
         await client.query(`SELECT pg_advisory_xact_lock(hashtext('gestik:avisos'))`);
-        const { pendientes } = await leerAvisos(client);
+        const { pendientes } = await leerAvisos(client, cripto);
         const { rows } = await client.query<{ id: string; clave: string; nivel: string; titulo: string; detalle: string }>(
             `SELECT id, clave, nivel, titulo, detalle FROM avisos WHERE resuelto_at IS NULL`
         );

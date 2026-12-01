@@ -8,9 +8,10 @@
 // en pesos por cada dólar que uno compra (y "compra", lo que te dan por cada
 // dólar que vendés): como nosotros compramos dólares entregando pesos, es venta.
 //
-// Solo estima gastos fijos en USD y el equivalente en pesos del saldo USDC de ARQ. Los cobros de clientes, las
+// Solo estima gastos fijos en USD y cuánto se puede pagar en dólares con ARQ (balance-mensual/arq.ts). Los cobros de clientes, las
 // reposiciones de deuda y los movimientos reales de caja siguen con el dólar
 // blue venta (src/lib/cotizacion-dolar.ts) y no se tocan.
+import { cache } from 'react';
 import { pool } from '@/lib/db';
 
 export const URL_DOLAR_CRIPTO = 'https://dolarapi.com/v1/dolares/cripto';
@@ -81,6 +82,9 @@ async function leerUltima(): Promise<FilaCotizacionCripto | null> {
     if (!rows[0]) return null;
     return { venta: Number(rows[0].venta), actualizadaAt: rows[0].actualizada_at, obtenidaAt: rows[0].obtenida_at };
 }
+
+/** La misma cotización para todo lo que se arma en una visita (menú y página). */
+export const getCotizacionCriptoDelRequest = cache(() => obtenerCotizacionCripto());
 
 /** El último valor guardado, sin consultar la API (no demora la pantalla). */
 export async function getUltimaCotizacionCripto(ahora: Date = new Date()): Promise<CotizacionCripto | null> {

@@ -18,7 +18,7 @@ import { calcularGastosFijosDelMes } from '@/features/gastos/services';
 import { BalanceMensualPanel, SaldosCuentaYAhorro } from '@/features/balance-mensual/components/balance-mensual-panel';
 import { TipoCambioMensualGate } from '@/features/balance-mensual/components/tipo-cambio-mensual-gate';
 import { actualizarCotizacionesBlue } from '@/lib/cotizacion-dolar';
-import { obtenerCotizacionCripto } from '@/lib/cotizacion-cripto';
+import { getCotizacionCriptoDelRequest } from '@/lib/cotizacion-cripto';
 import { formatCurrency } from '@/lib/moneda';
 
 // "Octubre 2026", etc. — los títulos de las tarjetas nombran el mes en vez
@@ -97,7 +97,7 @@ export default async function DashboardPage() {
         getMovimientosArq(),
         getPorcentajesSueldo(),
         getGastosFijos(),
-        obtenerCotizacionCripto(), // estimación del costo de ARQ para los gastos fijos en USD
+        getCotizacionCriptoDelRequest(), // estimación del costo de ARQ para los gastos fijos en USD
     ]);
 
     // "Ingresa" / "Va a ingresar" = cargos que ya existen y vencen ese mes,

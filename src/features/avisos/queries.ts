@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { pool, type Consultable } from '@/lib/db';
+import { getCotizacionCriptoDelRequest, type CotizacionCripto } from '@/lib/cotizacion-cripto';
 import { sqlCotizacionBlueVenta } from '@/lib/cotizacion-dolar';
 import { getMovimientosPorDia } from '@/features/balance-mensual/queries';
 import { getCargos, getCargosDelRequest } from '@/features/cargos/queries';
@@ -21,20 +22,24 @@ export async function getBlueVentaHoy(db: Consultable = pool): Promise<number | 
 export const getAvisos = cache(async (): Promise<Avisos> => {
     // Antes de consultar: si algo cambia en el medio, gana un cálculo posterior.
     const ahora = Date.now();
-    const [cargos, gastosFijos, CUENTA, CAJA_AHORRO, ARQ, blueVenta] = await Promise.all([
+    const [cargos, gastosFijos, CUENTA, CAJA_AHORRO, ARQ, blueVenta, cripto] = await Promise.all([
         getCargosDelRequest(),
         getGastosFijosDelRequest(),
         getMovimientosPorDia('CUENTA'),
         getMovimientosPorDia('CAJA_AHORRO'),
         getMovimientosPorDia('ARQ'),
         getBlueVentaHoy(),
+        getCotizacionCriptoDelRequest(), // la misma que muestran Balance Mensual y Gastos Fijos
     ]);
-    const datos: DatosAvisos = { cargos, gastosFijos, movimientos: { CUENTA, CAJA_AHORRO, ARQ }, blueVenta };
+    const datos: DatosAvisos = { cargos, gastosFijos, movimientos: { CUENTA, CAJA_AHORRO, ARQ }, blueVenta, cripto };
     return calcularAvisos(datos, hoyEnArgentina(), ahora);
 });
 
-/** Lo mismo dentro de una transacción: una consulta por vez, en esa conexión. */
-export async function leerAvisos(db: Consultable): Promise<Avisos> {
+/**
+ * Lo mismo dentro de una transacción: una consulta por vez, en esa conexión. La
+ * cotización llega ya resuelta, para no consultar la API con la transacción abierta.
+ */
+export async function leerAvisos(db: Consultable, cripto: CotizacionCripto | null): Promise<Avisos> {
     const cargos = await getCargos(db);
     const gastosFijos = await getGastosFijos(db);
     const CUENTA = await getMovimientosPorDia('CUENTA', db);
@@ -42,7 +47,7 @@ export async function leerAvisos(db: Consultable): Promise<Avisos> {
     const ARQ = await getMovimientosPorDia('ARQ', db);
     const blueVenta = await getBlueVentaHoy(db);
     return calcularAvisos(
-        { cargos, gastosFijos, movimientos: { CUENTA, CAJA_AHORRO, ARQ }, blueVenta },
+        { cargos, gastosFijos, movimientos: { CUENTA, CAJA_AHORRO, ARQ }, blueVenta, cripto },
         hoyEnArgentina()
     );
 }

@@ -3,7 +3,8 @@ import { MovimientoSaldo, RepartoMensual } from '../types';
 import type { SaldoEnPesos } from '../queries';
 import type { PorcentajeSueldo } from '../services';
 import { KpiDetalleCard } from '@/features/dashboard/components/kpi-detalle-card';
-import { equivalenteEnPesos, GastosFijosDelMes } from '@/features/gastos/services';
+import { capacidadArqUsd, redondearCapacidad } from '../arq';
+import { GastosFijosDelMes } from '@/features/gastos/services';
 import { DetalleGastosFijos } from '@/features/gastos/components/gastos-fijos-total';
 import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import { formatCurrency } from '@/lib/moneda';
@@ -153,7 +154,8 @@ export function SaldosCuentaYAhorro({
     movimientosArq: MovimientoSaldo[];
     cotizacion: CotizacionCripto | null;
 }) {
-    const estimado = equivalenteEnPesos(arq.usdc, 'USD', cotizacion?.venta ?? null);
+    // El mismo cálculo que usa Avisos.
+    const capacidad = capacidadArqUsd(arq, cotizacion?.venta ?? null);
     return (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:flex-[2.2_1_0%]">
             <TarjetaSaldo
@@ -169,18 +171,22 @@ export function SaldosCuentaYAhorro({
             <TarjetaSaldo
                 titulo="Dinero en ARQ"
                 align="end"
-                explicacion="Saldos independientes en ARS y USDC. El equivalente en pesos del saldo USDC usa el dólar cripto venta y se muestra como estimación."
+                explicacion="Saldos reales en pesos y en USDC. El equivalente en dólares suma los USDC y los pesos pasados al dólar cripto venta (lo que cuesta comprar cada dólar), porque ARQ convierte los pesos al pagar un servicio en dólares. Es el mismo dinero, no uno adicional: no son dólares comprados, cambia con la cotización y no incluye comisiones."
                 detalle={<MovimientosTabla movimientos={movimientosArq} />}
                 acciones={<AccionesCuenta cuenta="ARQ" />}
             >
                 <ValorSaldo saldo={{ total: arq.ars, faltaCotizacion: false }} />
-                <p className="text-sm font-medium">
-                    {formatearSaldo(arq.usdc, 'USDC')}
-                    <span className="ml-2 text-xs font-normal text-muted-foreground">
-                        {estimado !== null
-                            ? `≈ ${formatCurrency(estimado, 'ARS')} (estimado)`
-                            : 'Sin cotización cripto'}
-                    </span>
+                {arq.usdc !== 0 && <p className="text-sm font-medium">{formatearSaldo(arq.usdc, 'USDC')}</p>}
+                <p className="text-sm text-muted-foreground">
+                    {capacidad === null
+                        ? 'Equivalente en dólares: sin cotización cripto'
+                        : `Equivale en total a ≈ ${formatCurrency(redondearCapacidad(capacidad), 'USD')} (estimado)`}
+                    {cotizacion && (
+                        <span className={cn('block text-xs', cotizacion.desactualizada && 'text-amber-500')}>
+                            Cripto venta: {formatCurrency(cotizacion.venta, 'ARS')}
+                            {cotizacion.desactualizada && ' (desactualizada)'}
+                        </span>
+                    )}
                 </p>
                 <UltimosMovimientosCompactos movimientos={movimientosArq} />
             </TarjetaSaldo>
