@@ -36,7 +36,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         await import('@/features/balance-mensual/queries');
     const { registrarMovimientoCuenta } = await import('@/features/balance-mensual/actions');
     const { getAvisos, leerAvisos, getAvisosResueltos } = await import('@/features/avisos/queries');
-    const { sincronizarAvisos } = await import('@/features/avisos/sincronizar');
+    const { sincronizarAvisos, sincronizarSiCambio } = await import('@/features/avisos/sincronizar');
     const { consultarAvisos, leerEventosDeAvisos } = await import('@/features/avisos/consulta');
     const { getCotizacionCriptoDelRequest } = await import('@/lib/cotizacion-cripto');
     const { capacidadArqUsd, redondearCapacidad } = await import('@/features/balance-mensual/arq');
@@ -460,10 +460,10 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         const aviso = async () => (await getAvisos()).pendientes.find((a) => a.clave === `cobro:${cliente.id}`);
 
         expect(await aviso()).toMatchObject({
-            totales: [{ moneda: 'ARS', monto: 2000 }], servicios: [{ cargos: [{ saldo: 1000 }, { saldo: 1000 }] }],
+            totales: [{ moneda: 'ARS', monto: 2000 }], servicios: [{ cobros: [{ saldo: 1000 }, { saldo: 1000 }] }],
         });
         expect((await cobrar(1300)).ok).toBe(true);
-        expect(await aviso()).toMatchObject({ totales: [{ monto: 700 }], servicios: [{ pendiente: 700, cargos: [{ saldo: 700 }] }] });
+        expect(await aviso()).toMatchObject({ totales: [{ monto: 700 }], servicios: [{ sugerido: 700, cobros: [{ saldo: 700 }] }] });
         expect((await cobrar(700)).ok).toBe(true);
         expect(await aviso()).toBeUndefined();
 
@@ -572,6 +572,172 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         await expect(leerEventosDeAvisos(sinPermisos)).rejects.toThrow('permiso');
         // Y lo que se lee dentro de la transacción es lo mismo que ve la pantalla.
         expect((await leerAvisos(pool, await getCotizacionCriptoDelRequest())).pendientes).toEqual((await getAvisos()).pendientes);
+    });
+
+    // Lo guardado de una obligación: si sigue abierta y cuántos eventos tuvo.
+    const historialDe = async (parte: string) =>
+        (await pool.query(
+            `SELECT a.clave, a.resuelto_at IS NULL AS abierto, a.detalle,
+                    (SELECT string_agg(e.tipo, ',' ORDER BY e.id) FROM avisos_eventos e WHERE e.aviso_id = a.id) AS eventos
+             FROM avisos a WHERE a.clave LIKE '%' || $1 || '%' ORDER BY a.abierto_at, a.clave`,
+            [parte]
+        )).rows;
+
+    it('un pago manual adelantado queda en Resueltos una sola vez, y al anularlo vuelve a Próximos', async () => {
+        el('2027-03-12');
+        const id = await crear(base('2027-03-10'));
+        const pestana = async () => {
+            const { pendientes, proximos } = await getAvisos();
+            const es = (a: { clave: string }) => a.clave === `pago:${id}:2027-04-10`;
+            return pendientes.some(es) ? 'PENDIENTES' : proximos.some(es) ? 'PRÓXIMOS' : null;
+        };
+        expect(await pestana()).toBe('PRÓXIMOS');
+        await Promise.all([sincronizarAvisos(), sincronizarAvisos()]);
+        await sincronizarAvisos();
+        const clave = `proximo:pago:${id}:2027-04-10`;
+        expect(await historialDe(id)).toMatchObject([{ clave, abierto: true, eventos: null }]);
+
+        expect(await pagar(id, '2027-04-10')).toEqual({ ok: true });
+        expect(await pestana()).toBeNull();
+        for (let i = 0; i < 3; i++) await sincronizarAvisos();
+        expect((await historialDe(clave))).toMatchObject([{ abierto: false, eventos: null }]);
+        expect((await getAvisosResueltos()).filter((a) => a.detalle.includes('10/4/2027'))).toHaveLength(1);
+
+        await gastos.anularGasto((await gastosDe(id))[0].id, 'No se pagó');
+        expect(await pestana()).toBe('PRÓXIMOS');
+        await sincronizarAvisos();
+        expect((await historialDe(clave)).map((a) => a.abierto).sort()).toEqual([false, true]);
+    });
+
+    it('pasar a Pendientes no cuenta como resuelto, y al pagarlo queda un solo resuelto', async () => {
+        el('2027-04-04');
+        const id = await crear(base('2027-03-10'));
+        await sincronizarAvisos();
+        expect((await historialDe(id)).map((a) => a.clave)).toEqual([`proximo:pago:${id}:2027-04-10`]);
+
+        el('2027-04-05', '02:59'); // todavía es el 4 en Argentina
+        await sincronizarAvisos();
+        expect((await getAvisos()).proximos.some((a) => a.clave === `pago:${id}:2027-04-10`)).toBe(true);
+        el('2027-04-05', '03:00'); // ya es el 5: faltan 5 días
+        expect(await avisosDe(id)).toHaveLength(1);
+        for (let i = 0; i < 3; i++) await sincronizarAvisos();
+        expect((await historialDe('2027-04-10')).filter((a) => a.clave.includes(id))).toMatchObject([
+            { clave: `pago:${id}:2027-04-10`, abierto: true, eventos: 'ABIERTO' },
+        ]);
+
+        await pagar(id, '2027-04-10');
+        for (let i = 0; i < 3; i++) await sincronizarAvisos();
+        expect((await historialDe('2027-04-10')).filter((a) => a.clave.includes(id))).toMatchObject([
+            { abierto: false, eventos: 'ABIERTO,RESUELTO' },
+        ]);
+    });
+
+    it('si cambia de día mientras se paga, igual queda un solo resuelto', async () => {
+        el('2027-04-04');
+        const id = await crear(base('2027-03-10'));
+        await sincronizarAvisos();
+        el('2027-04-05'); // pasó a Pendientes y se paga antes de sincronizar
+        await pagar(id, '2027-04-10');
+        await sincronizarAvisos();
+        await sincronizarAvisos();
+        expect((await historialDe('2027-04-10')).filter((a) => a.clave.includes(id))).toMatchObject([{ abierto: false }]);
+    });
+
+    it('desactivar o cambiar la fecha de algo próximo no lo da por resuelto', async () => {
+        el('2027-03-12');
+        const datos = base('2027-03-10');
+        const id = await crear(datos);
+        await sincronizarAvisos();
+        await gastos.editarGastoFijo(id, { ...datos, fechaInicio: dia('2027-03-11') });
+        await sincronizarAvisos();
+        expect((await historialDe(id)).map((a) => [a.clave, a.abierto])).toEqual([[`proximo:pago:${id}:2027-04-11`, true]]);
+        await gastos.desactivarGastoFijo(id, '2027-03-12');
+        await sincronizarAvisos();
+        expect(await historialDe(id)).toEqual([]);
+        expect((await getAvisos()).proximos.some((a) => a.clave.includes(id))).toBe(false);
+    });
+
+    it('cobro programado: pasa de Próximos a Pendientes, acepta parciales, se adelanta sin duplicar y no crea cargos', async () => {
+        el('2027-03-12');
+        const { rows: [cliente] } = await pool.query(
+            `INSERT INTO clientes (nombre, color) VALUES ($1, '#000000') RETURNING id`, [`Prueba ${randomUUID()}`]
+        );
+        clientes.push(cliente.id);
+        await servicios.crearServicio({
+            clienteId: cliente.id, tipo: 'SEO', precio: 1000, moneda: 'ARS', frecuencia: 'MENSUAL',
+            fechaInicio: dia('2027-03-10'), venceFinDeMes: false, fechaFin: null,
+        });
+        const { rows: [{ id: servicioId }] } = await pool.query('SELECT id FROM servicios WHERE cliente_id = $1', [cliente.id]);
+        const cobrar = async (montoPagado: number) =>
+            expect((await crearPago({
+                clienteId: cliente.id, servicioId, fecha: new Date(), montoPagado, monedaPago: 'ARS', metodoPago: 'TRANSFERENCIA',
+            })).ok).toBe(true);
+        // [pendientes, próximos], cada uno como "vencimiento saldo".
+        const ver = async () => {
+            const { pendientes, proximos } = await getAvisos();
+            return [pendientes, proximos].map((lista) =>
+                lista.flatMap((a) =>
+                    a.tipo === 'COBRO' && a.clienteId === cliente.id
+                        ? a.servicios.flatMap((s) => s.cobros.map((c) => `${c.vencimiento} ${c.saldo}`))
+                        : []
+                )
+            );
+        };
+        const cargos = async () => (await pool.query('SELECT count(*)::int AS n FROM cargos WHERE servicio_id = $1', [servicioId])).rows[0].n;
+
+        expect(await ver()).toEqual([['2027-03-10 1000'], ['2027-04-10 1000']]);
+        await sincronizarAvisos();
+        await cobrar(1000);
+        expect(await ver()).toEqual([[], ['2027-04-10 1000']]);
+        await cobrar(300); // parte del de abril, por adelantado
+        expect(await ver()).toEqual([[], ['2027-04-10 700']]);
+        await sincronizarAvisos();
+
+        el('2027-04-04', '15:00');
+        expect(await ver()).toEqual([[], ['2027-04-10 700']]);
+        el('2027-04-05', '03:00');
+        expect(await ver()).toEqual([['2027-04-10 700'], ['2027-05-10 1000']]);
+        await sincronizarAvisos();
+        await cobrar(700);
+        expect(await ver()).toEqual([[], ['2027-05-10 1000']]);
+        await sincronizarAvisos();
+        expect(await cargos()).toBe(1); // nada de esto crea cargos
+
+        // El cron crea el de abril ya cubierto: no vuelve a aparecer.
+        el('2027-04-10');
+        await Promise.all([servicios.renovarServiciosVencidos(), servicios.renovarServiciosVencidos()]);
+        expect(await cargos()).toBe(2);
+        expect(await ver()).toEqual([[], ['2027-05-10 1000']]);
+
+        // Mayo completo, desde Próximos: queda resuelto una vez. Anularlo lo devuelve.
+        await cobrar(1000);
+        const clave = `proximo:cobro:${servicioId}:2027-05-10`;
+        for (let i = 0; i < 3; i++) await sincronizarAvisos();
+        expect((await historialDe(clave)).map((a) => a.abierto)).toEqual([false]);
+        expect((await historialDe(`cobro:${cliente.id}`)).every((a) => !a.abierto)).toBe(true);
+        const { rows: [pago] } = await pool.query(
+            'SELECT id FROM pagos WHERE servicio_id = $1 ORDER BY created_at DESC LIMIT 1', [servicioId]
+        );
+        expect((await anularPago(pago.id, 'Rebotó')).ok).toBe(true);
+        expect(await ver()).toEqual([[], ['2027-05-10 1000']]);
+    });
+
+    it('entrar muchas veces no repite el historial ni mueve plata', async () => {
+        el('2027-03-12');
+        await crear(base('2027-03-10'));
+        await sincronizarAvisos();
+        const foto = async () =>
+            (await pool.query(
+                `SELECT (SELECT md5(string_agg(a::text, '|' ORDER BY id)) FROM avisos a) AS avisos,
+                        (SELECT count(*) FROM avisos_eventos) AS eventos, (SELECT count(*) FROM gastos) AS gastos,
+                        (SELECT count(*) FROM pagos) AS pagos, (SELECT count(*) FROM cargos) AS cargos,
+                        (SELECT count(*) FROM vencimientos_gasto_fijo) AS vencimientos,
+                        (SELECT count(*) FROM movimientos_cuenta) AS movimientos`
+            )).rows[0];
+        const antes = [await foto(), await cuenta()];
+        for (let i = 0; i < 4; i++) await sincronizarSiCambio(await getAvisos());
+        await Promise.all([sincronizarAvisos(), sincronizarAvisos(), sincronizarAvisos()]);
+        expect([await foto(), await cuenta()]).toEqual(antes);
     });
 
     it('si falla una lectura, no cierra ningún aviso', async () => {
@@ -741,10 +907,10 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         await arqCon('2027-03-01', 15000, 4);
         await crear(debito('20'));
         const aviso = async () => (await getAvisos()).pendientes.find((a) => a.clave === 'saldo:ARQ');
-        expect(await aviso()).toMatchObject({ situacion: { saldo: 14, faltante7: 6, negativo: false } });
+        expect(await aviso()).toMatchObject({ situacion: { saldo: 14, faltante: 6, negativo: false } });
         await cron();
         expect(await getSaldoArq()).toEqual({ ars: -9000, usdc: 0 });
-        expect(await aviso()).toMatchObject({ nivel: 'URGENTE', situacion: { saldo: -6, faltante7: 6, negativo: true } });
+        expect(await aviso()).toMatchObject({ nivel: 'URGENTE', situacion: { saldo: -6, faltante: 6, negativo: true } });
         const operacionId = randomUUID();
         movimientos.push(operacionId);
         await registrarMovimientoCuenta({

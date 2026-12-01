@@ -4,14 +4,15 @@
 import { useState } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { Cargo } from '../types';
-import { calcularEstadoCargo, nombreServicio, totalPendientePorServicio } from '../services';
+import { calcularEstadoCargo, nombreServicio, restanteDeCargo, totalPendientePorServicio } from '../services';
 import { BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
-import { formatDate } from '@/lib/utils';
+import { cn, formatDate } from '@/lib/utils';
 import { formatCurrency } from '@/lib/moneda';
 import { Cliente } from '@/features/clients/types';
+import { DetalleCargoDialog, inicioPeriodo } from './detalle-cargo-dialog';
 import { RegistrarPagoCargoButton } from './registrar-pago-cargo-button';
 import { QuitarCargoDialog } from './quitar-cargo-dialog';
 
@@ -29,14 +30,10 @@ function columnas(clientes: Cliente[], pendientesPorServicio: Map<string, number
         },
         { id: 'servicio', header: 'Servicio', cell: ({ row }) => nombreServicio(row.original) },
         {
-            accessorKey: 'periodo',
-            header: 'Período',
-            cell: ({ row }) => formatDate(row.original.periodo),
-        },
-        {
-            accessorKey: 'vencimiento',
-            header: 'Vencimiento',
-            cell: ({ row }) => formatDate(row.original.vencimiento),
+            // El del cargo, no el actual del servicio. El vencimiento está en el detalle.
+            id: 'inicioPeriodo',
+            header: 'Inicio del Período Actual',
+            cell: ({ row }) => formatDate(inicioPeriodo(row.original)),
         },
         {
             accessorKey: 'monto',
@@ -47,6 +44,18 @@ function columnas(clientes: Cliente[], pendientesPorServicio: Map<string, number
             id: 'cubierto',
             header: 'Cubierto',
             cell: ({ row }) => formatCurrency(row.original.montoCubierto, row.original.moneda),
+        },
+        {
+            id: 'restante',
+            header: 'Restante',
+            cell: ({ row }) => {
+                const restante = restanteDeCargo(row.original);
+                return (
+                    <span className={cn('tabular-nums', restante > 0 ? 'font-semibold' : 'text-muted-foreground')}>
+                        {formatCurrency(restante, row.original.moneda)}
+                    </span>
+                );
+            },
         },
         {
             id: 'estado',
@@ -65,18 +74,20 @@ function columnas(clientes: Cliente[], pendientesPorServicio: Map<string, number
                 // tiene sentido invitar a pagar un cargo ya cubierto), pero
                 // el monto sugerido sigue siendo el total pendiente del
                 // servicio (ver comentario de totalPendientePorServicio).
-                const pendienteFila = row.original.monto - row.original.montoCubierto;
-                if (pendienteFila <= 0) return null;
+                const debe = restanteDeCargo(row.original) > 0;
                 const pendienteServicio = pendientesPorServicio.get(row.original.servicioId) ?? 0;
                 return (
                     <div className="flex items-center justify-end gap-1">
-                        {row.original.sePuedeQuitar && <QuitarCargoDialog cargo={row.original} />}
-                        <RegistrarPagoCargoButton
-                            clienteId={row.original.clienteId}
-                            servicioId={row.original.servicioId}
-                            montoSugerido={pendienteServicio}
-                            clientes={clientes}
-                        />
+                        <DetalleCargoDialog cargo={row.original} />
+                        {debe && row.original.sePuedeQuitar && <QuitarCargoDialog cargo={row.original} />}
+                        {debe && (
+                            <RegistrarPagoCargoButton
+                                clienteId={row.original.clienteId}
+                                servicioId={row.original.servicioId}
+                                montoSugerido={pendienteServicio}
+                                clientes={clientes}
+                            />
+                        )}
                     </div>
                 );
             },
@@ -107,7 +118,10 @@ export function CargosTable({ cargos, clientes }: { cargos: Cargo[]; clientes: C
     return (
         <DataTable
             columns={columnas(clientes, pendientesPorServicio)}
-            data={cargos.filter((c) => perteneceAVista(c, vista))}
+            // Del período más nuevo al más viejo, según la fecha que se muestra.
+            data={cargos
+                .filter((c) => perteneceAVista(c, vista))
+                .sort((a, b) => inicioPeriodo(b).localeCompare(inicioPeriodo(a)))}
             searchPlaceholder="Buscar Cargo"
             filtros={
                 <BotoneraVistas

@@ -59,6 +59,7 @@ export interface Servicio {
   inicioPeriodoActual: string | null; // "YYYY-MM-DD" (ver inicioPeriodoActual en calendario.ts)
   estadoPago: EstadoPagoServicio;
   vencimientosConCargo: string[]; // "YYYY-MM-DD" de los cargos que ya existen
+  saldoAFavor: number; // cobrado de más que todos sus cargos: cubre los próximos
   createdAt: Date;
   updatedAt: Date;
 }
@@ -82,6 +83,7 @@ export function mapServicio(row: {
   ultimo_vencimiento: Date | null;
   // Los cargos del servicio, con cuánto se cobró de cada uno (fechas "YYYY-MM-DD").
   cargos: { periodo: string; vencimiento: string; monto: number; monto_cubierto: number }[];
+  saldo_a_favor: string;
   estado: EstadoServicio;
   created_at: Date;
   updated_at: Date;
@@ -130,6 +132,7 @@ export function mapServicio(row: {
       hoy,
     ),
     vencimientosConCargo: row.cargos.map((c) => c.vencimiento).sort(),
+    saldoAFavor: Number(row.saldo_a_favor),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

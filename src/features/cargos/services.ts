@@ -67,6 +67,15 @@ export function nombreServicio(
 }
 
 /**
+ * Lo que falta cobrar de un cargo, en su moneda. "montoCubierto" sólo cuenta
+ * cobros vigentes y nunca supera el monto (lo que sobra cubre el cargo
+ * siguiente), así que nunca es negativo.
+ */
+export function restanteDeCargo({ monto, montoCubierto }: Pick<Cargo, 'monto' | 'montoCubierto'>): number {
+    return Math.max(0, Math.round((monto - montoCubierto) * 100) / 100);
+}
+
+/**
  * Total pendiente de cada servicio: es el monto sugerido al registrar un
  * ingreso. Es de TODO el servicio y no de un cargo puntual, porque el pago se
  * aplica primero al cargo más viejo sin importar desde dónde se registre.
@@ -76,8 +85,8 @@ export function totalPendientePorServicio(
 ): Map<string, number> {
     const mapa = new Map<string, number>();
     for (const c of cargos) {
-        const pendiente = c.monto - c.montoCubierto;
-        if (pendiente <= 0) continue;
+        const pendiente = restanteDeCargo(c);
+        if (pendiente === 0) continue;
         mapa.set(c.servicioId, Math.round(((mapa.get(c.servicioId) ?? 0) + pendiente) * 100) / 100);
     }
     return mapa;

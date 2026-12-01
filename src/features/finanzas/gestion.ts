@@ -12,7 +12,7 @@ import { REPOSICIONES_A_REVISAR, REPOSICIONES_DE_CONVERSION } from '@/features/d
 import { getGastosFijosDelRequest } from '@/features/gastos/queries';
 import { pagosPendientes, pagosSinGenerar, sumarDias } from '@/features/gastos/vencimientos';
 import { hoyEnArgentina } from '@/features/services/calendario';
-import { getServicios } from '@/features/services/queries';
+import { getServiciosDelRequest } from '@/features/services/queries';
 import { dateToSqlDateString } from '@/lib/utils';
 import type { Moneda } from '@/lib/moneda';
 import { sumarMeses, sumarPorMoneda, ultimoDiaDelMes, type Movimiento, type PorMoneda } from './resumen';
@@ -114,7 +114,7 @@ export async function getDatosGestion(): Promise<DatosGestion> {
         getUltimaCotizacionCripto(),
         getCargosDelRequest(),
         getGastosFijosDelRequest(),
-        getServicios(),
+        getServiciosDelRequest(),
         getTotalesDeudas(),
     ]);
 

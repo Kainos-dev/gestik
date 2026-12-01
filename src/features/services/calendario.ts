@@ -97,15 +97,41 @@ export function proximoCobroSinCargo(servicio: CalendarioServicio): Date | null 
 }
 
 /**
+ * Cobros que todavía no tienen cargo (el cron lo crea el mismo día): todos los
+ * que caen hasta "hasta" (inclusive) y el primero posterior.
+ */
+export function cobrosSinCargo(
+    servicio: CalendarioServicio,
+    hasta: string
+): { hasta: string[]; siguiente: string | null } {
+    const fechas: string[] = [];
+    let cobro = proximoCobroSinCargo(servicio);
+    for (let i = 0; cobro && i < MAX_SALTOS && cobroIncluido(cobro, servicio.fechaFin); i++) {
+        const dia = dateToSqlDateString(cobro);
+        if (dia > hasta) return { hasta: fechas, siguiente: dia };
+        fechas.push(dia);
+        cobro = siguienteCobroVigente(cobro, servicio);
+    }
+    return { hasta: fechas, siguiente: null };
+}
+
+/**
+ * Día ("YYYY-MM-DD") en que empieza el período propio de un cargo. Un cargo es
+ * el cobro del mes en que vence: su período empieza ese día, salvo el primero
+ * de uno "a fin de mes", que empieza en "periodo" (mismo mes) y vence después.
+ * Si vence en otro mes es de la vieja "pospago" (ver arriba). Lo usan las
+ * tablas de Servicios y de Cargos.
+ */
+export function inicioPeriodoDelCargo({ periodo, vencimiento }: { periodo: string; vencimiento: string }): string {
+    return periodo.slice(0, 7) === vencimiento.slice(0, 7) ? periodo : vencimiento;
+}
+
+/**
  * Día ("YYYY-MM-DD") en que empezó el período que está en curso "hoy", o null
  * si es un servicio único o todavía no empezó. Sale de los cargos reales y,
  * después del último, de la misma programación con la que se generan: no
  * cambia si el cron se atrasa ni si se quita un cargo. Tampoco por los días
  * desactivados, que no mueven la programación.
- *
- * Un cargo es el cobro del mes en que vence: su período empieza ese día, salvo
- * el primero de uno "a fin de mes", que empieza en "periodo" (mismo mes) y vence
- * después. Si vence en otro mes es de la vieja "pospago" (ver arriba).
  */
 export function inicioPeriodoActual(
     servicio: CalendarioServicio,
@@ -115,9 +141,7 @@ export function inicioPeriodoActual(
     const inicio = dateToSqlDateString(new Date(servicio.fechaInicio));
     if (servicio.frecuencia === 'UNICO' || inicio > hoy) return null;
 
-    const inicios = cargos.map(({ periodo, vencimiento }) =>
-        periodo.slice(0, 7) === vencimiento.slice(0, 7) ? periodo : vencimiento
-    );
+    const inicios = cargos.map(inicioPeriodoDelCargo);
     let sinCargo = proximoCobroSinCargo({ ...servicio, fechaFin: null, cobrarDesde: null, periodos: [] });
     for (let i = 0; sinCargo && i < MAX_SALTOS && dateToSqlDateString(sinCargo) <= hoy; i++) {
         inicios.push(dateToSqlDateString(sinCargo));

@@ -4,8 +4,8 @@ import { getAvisos, getAvisosResueltos } from '@/features/avisos/queries';
 import { getClientes } from '@/features/clients/queries';
 
 export default async function AvisosPage() {
-    const [avisos, resueltos, clientes] = await Promise.all([getAvisos(), getAvisosResueltos(), getClientes()]);
-    const cantidad = avisos.pendientes.length;
+    const [{ pendientes, proximos }, resueltos, clientes] = await Promise.all([getAvisos(), getAvisosResueltos(), getClientes()]);
+    const cantidad = pendientes.length;
 
     return (
         <div className="space-y-4">
@@ -18,7 +18,7 @@ export default async function AvisosPage() {
                     Se actualizan solos cuando se resuelven, desde acá o desde otra sección.
                 </p>
             </div>
-            <AvisosPanel avisos={avisos} resueltos={resueltos} clientes={clientes} />
+            <AvisosPanel pendientes={pendientes} proximos={proximos} resueltos={resueltos} clientes={clientes} />
         </div>
     );
 }

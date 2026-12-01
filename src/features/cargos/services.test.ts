@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { calcularEstadoCargo, calcularEstadoPagoServicio } from './services';
+import { inicioPeriodoDelCargo } from '@/features/services/calendario';
+import { calcularEstadoCargo, calcularEstadoPagoServicio, restanteDeCargo } from './services';
 
 const cargo = (vencimiento: string, montoCubierto = 0) => ({
     monto: 1000,
@@ -7,6 +8,29 @@ const cargo = (vencimiento: string, montoCubierto = 0) => ({
     vencimiento: new Date(`${vencimiento}T00:00:00Z`),
 });
 const HOY = '2026-12-01';
+
+describe('restanteDeCargo', () => {
+    it.each([
+        ['sin cobros', 300000, 0, 300000],
+        ['parcial', 300000, 100000, 200000],
+        ['cobrado completo', 300000, 300000, 0],
+        ['en dólares, con centavos', 242, 154.63, 87.37],
+        ['sin arrastrar decimales', 0.3, 0.1, 0.2],
+        ['cubierto de más: nunca negativo', 100, 150, 0],
+    ])('%s', (_, monto, montoCubierto, esperado) => {
+        expect(restanteDeCargo({ monto, montoCubierto })).toBe(esperado);
+    });
+});
+
+describe('inicio del período propio de cada cargo', () => {
+    it.each([
+        ['cobra el día que empieza', '2026-12-01', '2026-12-01', '2026-12-01'],
+        ['primero de uno a fin de mes', '2026-10-15', '2026-10-31', '2026-10-15'],
+        ['vieja pospago: es el cobro del mes en que vence', '2026-11-01', '2026-12-01', '2026-12-01'],
+    ])('%s', (_, periodo, vencimiento, esperado) => {
+        expect(inicioPeriodoDelCargo({ periodo, vencimiento })).toBe(esperado);
+    });
+});
 
 describe('calcularEstadoPagoServicio', () => {
     it('atrasado con un solo cargo vencido sin cobrar, aunque sea en parte', () => {

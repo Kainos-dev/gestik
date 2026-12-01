@@ -1,6 +1,6 @@
 import { getClientes } from '@/features/clients/queries';
 import { ClientesTable } from '@/features/clients/components/clientes-table';
-import { getServicios } from '@/features/services/queries';
+import { getServiciosDelRequest } from '@/features/services/queries';
 import { ServiciosTable } from '@/features/services/components/services-table';
 import { PestanasServiciosYClientes } from './pestanas';
 
@@ -8,7 +8,7 @@ import { PestanasServiciosYClientes } from './pestanas';
 // Trae las dos listas juntas (en paralelo) para que cambiar de pestaña no
 // necesite volver al servidor.
 export default async function ServiciosYClientesPage() {
-    const [clientes, servicios] = await Promise.all([getClientes(), getServicios()]);
+    const [clientes, servicios] = await Promise.all([getClientes(), getServiciosDelRequest()]);
 
     return (
         <div className="space-y-4">

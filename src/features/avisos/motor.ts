@@ -10,25 +10,45 @@ import {
     type SaldoArq,
 } from '@/features/balance-mensual/arq';
 import type { DiaDeCuenta } from '@/features/balance-mensual/queries';
-import { calcularEstadoCargo, nombreServicio, totalPendientePorServicio } from '@/features/cargos/services';
+import { nombreServicio, restanteDeCargo, totalPendientePorServicio } from '@/features/cargos/services';
 import type { Cargo } from '@/features/cargos/types';
 import type { GastoFijo, OrigenFondos } from '@/features/gastos/types';
-import { debitosPendientes, pagosPendientes, sumarDias } from '@/features/gastos/vencimientos';
+import {
+    debitosPendientes,
+    pagosPendientes,
+    pagosPosteriores,
+    sePuedePagar,
+    sumarDias,
+    type PagoProgramado,
+} from '@/features/gastos/vencimientos';
+import { cobrosSinCargo } from '@/features/services/calendario';
+import type { Servicio } from '@/features/services/types';
 import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import { MONEDAS, formatCurrency, type Moneda } from '@/lib/moneda';
 import { dateToSqlDateString, formatDate } from '@/lib/utils';
-import type { Aviso, AvisoCobro, AvisoPago, AvisoSaldo, Avisos, ServicioVencido } from './types';
+import type {
+    Aviso,
+    AvisoCobro,
+    AvisoPago,
+    AvisoSaldo,
+    Avisos,
+    CobroDeAviso,
+    ObligacionProxima,
+} from './types';
 
-export const DIAS_AVISO_SALDO = 7;
+// Lo que vence hasta tantos días después de hoy (inclusive; hoy es el día 0) va
+// a Pendientes, junto con lo vencido. Lo posterior, a Próximos. También es
+// hasta dónde tiene que alcanzar el saldo para los débitos automáticos.
+export const DIAS_ANTICIPACION = 5;
 export const DIAS_URGENTE_SALDO = 2;
 export const DIAS_DETALLE_SALDO = 30;
-export const DIAS_PROXIMOS_PAGOS = 7;
 
 export type MovimientosPorCuenta = Record<OrigenFondos, DiaDeCuenta[] | null>;
 
 export interface DatosAvisos {
     cargos: Cargo[];
+    servicios: Servicio[];
     gastosFijos: GastoFijo[];
     movimientos: MovimientosPorCuenta;
     blueVenta: number | null; // sólo para un débito en dólares desde Mercado Pago
@@ -39,81 +59,225 @@ export interface DatosAvisos {
 const redondear = (n: number) => Math.round(n * 1e6) / 1e6;
 const centavos = (n: number) => Math.round(n * 100) / 100;
 
-// ─── Cobros vencidos ────────────────────────────────────────────────────────
+// ─── Cobros ─────────────────────────────────────────────────────────────────
 
-/** Un aviso por cliente. Mismos cálculos que Ingresos → Cargos. */
-export function avisosDeCobros(cargos: Cargo[], hoy: string): AvisoCobro[] {
-    const pendientes = totalPendientePorServicio(cargos);
-    const clientes = new Map<string, { nombre: string; color: string; servicios: Map<string, ServicioVencido> }>();
+const PREFIJO_PROXIMO = 'proximo:';
 
-    for (const c of cargos) {
-        if (calcularEstadoCargo(c.monto, c.montoCubierto, c.vencimiento, hoy) !== 'VENCIDO') continue;
-        const cliente = clientes.get(c.clienteId) ?? {
-            nombre: c.clienteNombre ?? '—',
-            color: c.clienteColor ?? '',
-            servicios: new Map<string, ServicioVencido>(),
-        };
-        clientes.set(c.clienteId, cliente);
-        const servicio = cliente.servicios.get(c.servicioId) ?? {
+export const esSeguimientoDeProximo = (clave: string) => clave.startsWith(PREFIJO_PROXIMO);
+
+interface Cobro extends CobroDeAviso {
+    clienteId: string;
+    clienteNombre: string;
+    clienteColor: string;
+    servicioId: string;
+    servicioNombre: string;
+    moneda: Moneda;
+}
+
+/**
+ * Todos los cobros, incluso los ya cubiertos: los cargos creados (mismos
+ * cálculos que Ingresos → Cargos) y los programados que todavía no tienen
+ * cargo, porque el cron recién lo crea el día que vence. De los programados van
+ * los que caen hasta "limite" y, si el servicio no debe otro cargo posterior,
+ * el siguiente. Lo cobrado de más los cubre en orden, igual que cuando se
+ * crean. No guarda nada.
+ */
+function todosLosCobros(cargos: Cargo[], servicios: Servicio[], limite: string): Cobro[] {
+    const clave = (servicioId: string, vencimiento: string) => `${PREFIJO_PROXIMO}cobro:${servicioId}:${vencimiento}`;
+
+    const creados = cargos.map((c): Cobro => {
+        const vencimiento = dateToSqlDateString(new Date(c.vencimiento));
+        return {
+            clave: clave(c.servicioId, vencimiento),
+            clienteId: c.clienteId,
+            clienteNombre: c.clienteNombre ?? '—',
+            clienteColor: c.clienteColor ?? '',
             servicioId: c.servicioId,
-            nombre: nombreServicio(c),
+            servicioNombre: nombreServicio(c),
             moneda: c.moneda,
-            vencido: 0,
-            pendiente: pendientes.get(c.servicioId) ?? 0,
-            cargos: [],
-        };
-        cliente.servicios.set(c.servicioId, servicio);
-        const saldo = centavos(c.monto - c.montoCubierto);
-        servicio.vencido = centavos(servicio.vencido + saldo);
-        servicio.cargos.push({
-            id: c.id,
-            vencimiento: dateToSqlDateString(new Date(c.vencimiento)),
+            vencimiento,
             monto: c.monto,
-            saldo,
-        });
-    }
+            saldo: restanteDeCargo(c),
+            programado: false,
+        };
+    });
 
-    return [...clientes].map(([clienteId, { nombre, color, servicios: porServicio }]) => {
-        const servicios = [...porServicio.values()];
-        for (const s of servicios) s.cargos.sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
-        const totales = MONEDAS.map((moneda) => ({
-            moneda,
-            monto: centavos(servicios.filter((s) => s.moneda === moneda).reduce((t, s) => t + s.vencido, 0)),
-        })).filter((t) => t.monto > 0);
-        const cantidad = servicios.reduce((t, s) => t + s.cargos.length, 0);
+    const programados = servicios
+        .filter((s) => s.estado === 'ACTIVO' && s.frecuencia !== 'UNICO')
+        .flatMap((s) => {
+            const { hasta, siguiente } = cobrosSinCargo(s, limite);
+            const debeOtro = creados.some((c) => c.servicioId === s.id && c.vencimiento > limite && c.saldo > 0);
+            let aFavor = s.saldoAFavor;
+            return [...hasta, ...(siguiente && !debeOtro ? [siguiente] : [])].map((vencimiento): Cobro => {
+                const cubierto = Math.min(aFavor, s.precio);
+                aFavor = centavos(aFavor - cubierto);
+                return {
+                    clave: clave(s.id, vencimiento),
+                    clienteId: s.clienteId,
+                    clienteNombre: s.clienteNombre ?? '—',
+                    clienteColor: s.clienteColor ?? '',
+                    servicioId: s.id,
+                    servicioNombre: nombreServicio({
+                        servicioTipo: s.tipo,
+                        servicioNombrePersonalizado: s.nombrePersonalizado,
+                    }),
+                    moneda: s.moneda,
+                    vencimiento,
+                    monto: s.precio,
+                    saldo: centavos(s.precio - cubierto),
+                    programado: true,
+                };
+            });
+        });
+    return [...creados, ...programados];
+}
+
+/** "2 cargos vencidos: $ 100 · 1 cobro por vencer: US$ 20". Lo de hoy todavía no está vencido. */
+function detalleDeCobros(cobros: Cobro[], hoy: string): string {
+    const parte = (lista: Cobro[], uno: string, varios: string) =>
+        lista.length === 0
+            ? null
+            : `${lista.length} ${lista.length === 1 ? uno : varios}: ${totalesDe(lista)
+                  .map((t) => formatCurrency(t.monto, t.moneda))
+                  .join(' + ')}`;
+    return [
+        parte(cobros.filter((c) => c.vencimiento < hoy), 'cargo vencido', 'cargos vencidos'),
+        parte(cobros.filter((c) => c.vencimiento >= hoy), 'cobro por vencer', 'cobros por vencer'),
+    ]
+        .filter((texto) => texto !== null)
+        .join(' · ');
+}
+
+function totalesDe(cobros: Cobro[]) {
+    return MONEDAS.map((moneda) => ({
+        moneda,
+        monto: centavos(cobros.filter((c) => c.moneda === moneda).reduce((t, c) => t + c.saldo, 0)),
+    })).filter((t) => t.monto > 0);
+}
+
+/** Un aviso por cliente con los cobros de la lista. */
+function agruparPorCliente(
+    cobros: Cobro[],
+    clave: string,
+    hoy: string,
+    sugerido: (servicioId: string, delServicio: Cobro[]) => number | null
+): AvisoCobro[] {
+    const ordenados = [...cobros].sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
+    return [...new Set(ordenados.map((c) => c.clienteId))].map((clienteId) => {
+        const delCliente = ordenados.filter((c) => c.clienteId === clienteId);
+        const { clienteNombre, clienteColor } = delCliente[0];
         return {
             tipo: 'COBRO',
-            clave: `cobro:${clienteId}`,
-            nivel: 'URGENTE',
-            titulo: nombre,
-            detalle: `${cantidad} ${cantidad === 1 ? 'cargo vencido' : 'cargos vencidos'}: ${totales
-                .map((t) => formatCurrency(t.monto, t.moneda))
-                .join(' + ')}`,
+            clave: `${clave}:${clienteId}`,
+            nivel: delCliente[0].vencimiento <= hoy ? 'URGENTE' : 'ATENCION',
+            titulo: clienteNombre,
+            detalle: detalleDeCobros(delCliente, hoy),
             clienteId,
-            clienteColor: color,
-            totales,
-            servicios,
+            clienteColor,
+            totales: totalesDe(delCliente),
+            servicios: [...new Set(delCliente.map((c) => c.servicioId))].map((servicioId) => {
+                const delServicio = delCliente.filter((c) => c.servicioId === servicioId);
+                return {
+                    servicioId,
+                    nombre: delServicio[0].servicioNombre,
+                    moneda: delServicio[0].moneda,
+                    total: centavos(delServicio.reduce((t, c) => t + c.saldo, 0)),
+                    sugerido: sugerido(servicioId, delServicio),
+                    cobros: delServicio.map(({ clave, vencimiento, monto, saldo, programado }) => ({
+                        clave,
+                        vencimiento,
+                        monto,
+                        saldo,
+                        programado,
+                    })),
+                };
+            }),
         };
     });
 }
 
+/**
+ * Cobros sin completar, agrupados por cliente: hasta "limite" (inclusive) en
+ * Pendientes y los posteriores en Próximos. Un cobro está en uno solo.
+ */
+export function avisosDeCobros(cargos: Cargo[], servicios: Servicio[], hoy: string) {
+    const limite = sumarDias(hoy, DIAS_ANTICIPACION);
+    const cobros = todosLosCobros(cargos, servicios, limite);
+    const sinCobrar = cobros.filter((c) => c.saldo > 0);
+    const cercanos = sinCobrar.filter((c) => c.vencimiento <= limite);
+    const posteriores = sinCobrar.filter((c) => c.vencimiento > limite);
+
+    // El mismo monto que sugiere Ingresos → Cargos (todo lo que deben los cargos
+    // del servicio), más los cobros programados del aviso.
+    const deCargos = totalPendientePorServicio(cargos);
+    const sumarProgramados = (servicioId: string, delServicio: Cobro[]) =>
+        centavos(
+            (deCargos.get(servicioId) ?? 0) +
+                delServicio.filter((c) => c.programado).reduce((t, c) => t + c.saldo, 0)
+        );
+    const conCercanos = new Set(cercanos.map((c) => c.servicioId));
+    return {
+        pendientes: agruparPorCliente(cercanos, 'cobro', hoy, sumarProgramados),
+        proximos: agruparPorCliente(posteriores, 'cobro-proximo', hoy, (servicioId, delServicio) =>
+            conCercanos.has(servicioId) ? null : sumarProgramados(servicioId, delServicio)
+        ),
+        seguimiento: {
+            proximas: posteriores.map(
+                (c): ObligacionProxima => ({
+                    clave: c.clave,
+                    tipo: 'COBRO',
+                    titulo: c.clienteNombre,
+                    detalle: `${c.servicioNombre}, cobro del ${formatDate(c.vencimiento)}: ${formatCurrency(c.saldo, c.moneda)}`,
+                })
+            ),
+            // Una clave con algo sin cobrar no está resuelta.
+            resueltas: cobros.filter((c) => c.saldo === 0 && !sinCobrar.some((s) => s.clave === c.clave)).map((c) => c.clave),
+        },
+    };
+}
+
 // ─── Pagos manuales ─────────────────────────────────────────────────────────
 
-/** Un aviso por cada vencimiento sin pagar, hasta "hasta" (inclusive). */
-export function avisosDePagos(gastosFijos: GastoFijo[], hasta: string): AvisoPago[] {
-    return gastosFijos.flatMap((g) =>
-        pagosPendientes(g, hasta).map((pago) => ({
-            tipo: 'PAGO' as const,
-            clave: `pago:${g.id}:${pago.vencimiento}`,
-            nivel: 'URGENTE' as const,
-            titulo: g.nombre,
-            detalle: `Vencimiento del ${formatDate(pago.vencimiento)}: ${formatCurrency(pago.monto, pago.moneda)}`,
-            gastoFijoId: g.id,
-            ...pago,
-            cuotas: g.cuotas,
-            origenFondos: g.origenFondos,
-        }))
-    );
+/**
+ * Un aviso por cada vencimiento manual sin pagar: hasta "limite" (inclusive) en
+ * Pendientes y los posteriores en Próximos. Los débitos automáticos nunca
+ * aparecen acá.
+ */
+export function avisosDePagos(gastosFijos: GastoFijo[], hoy: string) {
+    const limite = sumarDias(hoy, DIAS_ANTICIPACION);
+    const clave = (g: GastoFijo, vencimiento: string) => `pago:${g.id}:${vencimiento}`;
+    const aviso = (g: GastoFijo, pago: PagoProgramado): AvisoPago => ({
+        tipo: 'PAGO',
+        clave: clave(g, pago.vencimiento),
+        nivel: pago.vencimiento <= hoy ? 'URGENTE' : 'ATENCION',
+        titulo: g.nombre,
+        detalle: `Vencimiento del ${formatDate(pago.vencimiento)}: ${formatCurrency(pago.monto, pago.moneda)}`,
+        gastoFijoId: g.id,
+        ...pago,
+        cuotas: g.cuotas,
+        origenFondos: g.origenFondos,
+        sePuedePagar: sePuedePagar(g, pago.vencimiento, hoy),
+    });
+    const proximos = gastosFijos.flatMap((g) => pagosPosteriores(g, limite).map((pago) => aviso(g, pago)));
+    return {
+        pendientes: gastosFijos.flatMap((g) => pagosPendientes(g, limite).map((pago) => aviso(g, pago))),
+        proximos,
+        seguimiento: {
+            proximas: proximos.map(
+                (a): ObligacionProxima => ({
+                    clave: PREFIJO_PROXIMO + a.clave,
+                    tipo: 'PAGO',
+                    titulo: a.titulo,
+                    detalle: a.detalle,
+                })
+            ),
+            resueltas: gastosFijos.flatMap((g) =>
+                g.vencimientos
+                    .filter((v) => v.estado === 'PAGADO')
+                    .map((v) => PREFIJO_PROXIMO + clave(g, v.vencimiento))
+            ),
+        },
+    };
 }
 
 // ─── Saldos para los débitos automáticos ────────────────────────────────────
@@ -181,7 +345,7 @@ export function proyectarSaldo<D extends SaldoArq & { fecha: string }>(
     return {
         saldoHoy,
         negativo,
-        faltante7: faltante(DIAS_AVISO_SALDO),
+        faltante: faltante(DIAS_ANTICIPACION),
         faltante30: faltante(DIAS_DETALLE_SALDO),
         proyectados,
         primerDescubierto: proyectados.find((p) => p.libres < 0)?.debito.fecha ?? null,
@@ -190,7 +354,7 @@ export function proyectarSaldo<D extends SaldoArq & { fecha: string }>(
 
 /**
  * Un aviso por cada cuenta que no alcanza para todos sus débitos automáticos
- * juntos: desde 7 días antes, urgente desde 2 días antes o si un débito ya la
+ * juntos: desde 5 días antes, urgente desde 2 días antes o si un débito ya la
  * dejó sin fondos. Mercado Pago y Caja de Ahorro se llevan en pesos. En ARQ se
  * cuenta junto lo que hay en USDC y lo que se puede convertir de los pesos al
  * dólar cripto venta (ver balance-mensual/arq.ts).
@@ -204,7 +368,7 @@ export function avisosDeSaldos(
     }: Pick<DatosAvisos, 'gastosFijos' | 'movimientos' | 'blueVenta' | 'cripto'>,
     hoy: string
 ): AvisoSaldo[] {
-    const limite = sumarDias(hoy, DIAS_AVISO_SALDO);
+    const limite = sumarDias(hoy, DIAS_ANTICIPACION);
     const hasta = sumarDias(hoy, DIAS_DETALLE_SALDO);
     const cotizacion = cotizacionSirvePara(cripto, hoy) ? cripto : null;
 
@@ -265,7 +429,7 @@ export function avisosDeSaldos(
         const situacion = {
             saldo: mostrar(saldoHoy),
             negativo,
-            faltante7: enMoneda(proyeccion.faltante7),
+            faltante: enMoneda(proyeccion.faltante),
             faltante30: enMoneda(proyeccion.faltante30),
             debitos: proyectados.map(({ debito, saldo, libres }) => ({
                 nombre: debito.nombre,
@@ -293,10 +457,10 @@ export function avisosDeSaldos(
         const detalle = esArq
             ? negativo
                 ? 'Los débitos automáticos ya superaron lo disponible en pesos y USDC'
-                : `Los pesos y USDC disponibles no alcanzan para los débitos automáticos de los próximos ${DIAS_AVISO_SALDO} días (${comprometido})`
+                : `Los pesos y USDC disponibles no alcanzan para los débitos automáticos de los próximos ${DIAS_ANTICIPACION} días (${comprometido})`
             : negativo
-              ? `Saldo negativo después de un débito automático. Faltan ${formatCurrency(situacion.faltante7, 'ARS')}`
-              : `Faltan ${formatCurrency(situacion.faltante7, 'ARS')} para los débitos automáticos de los próximos ${DIAS_AVISO_SALDO} días`;
+              ? `Saldo negativo después de un débito automático. Faltan ${formatCurrency(situacion.faltante, 'ARS')}`
+              : `Faltan ${formatCurrency(situacion.faltante, 'ARS')} para los débitos automáticos de los próximos ${DIAS_ANTICIPACION} días`;
         return [{ ...base, nivel: urgente ? 'URGENTE' : 'ATENCION', detalle, situacion }];
     });
 }
@@ -307,27 +471,25 @@ export function avisosDeSaldos(
 function fechaDeAviso(aviso: Aviso): string {
     if (aviso.tipo === 'PAGO') return aviso.vencimiento;
     if (aviso.tipo === 'SALDO') return aviso.situacion?.debitos[0]?.fecha ?? '';
-    return aviso.servicios.flatMap((s) => s.cargos.map((c) => c.vencimiento)).sort()[0];
+    return aviso.servicios.flatMap((s) => s.cobros.map((c) => c.vencimiento)).sort()[0];
 }
 
+const porFecha = (a: Aviso, b: Aviso) =>
+    fechaDeAviso(a).localeCompare(fechaDeAviso(b)) || a.clave.localeCompare(b.clave);
+
 export function calcularAvisos(datos: DatosAvisos, hoy: string, ahora = Date.now()): Avisos {
-    const pagos = avisosDePagos(datos.gastosFijos, sumarDias(hoy, DIAS_PROXIMOS_PAGOS));
-    const pendientes: Aviso[] = [
-        ...avisosDeCobros(datos.cargos, hoy),
-        // Lo que vence hoy todavía no está vencido, igual que los cargos.
-        ...pagos.filter((p) => p.vencimiento < hoy),
-        ...avisosDeSaldos(datos, hoy),
-    ];
+    const cobros = avisosDeCobros(datos.cargos, datos.servicios, hoy);
+    const pagos = avisosDePagos(datos.gastosFijos, hoy);
+    const pendientes: Aviso[] = [...cobros.pendientes, ...pagos.pendientes, ...avisosDeSaldos(datos, hoy)];
     return {
         pendientes: pendientes.sort(
-            (a, b) =>
-                Number(b.nivel === 'URGENTE') - Number(a.nivel === 'URGENTE') ||
-                fechaDeAviso(a).localeCompare(fechaDeAviso(b)) ||
-                a.clave.localeCompare(b.clave)
+            (a, b) => Number(b.nivel === 'URGENTE') - Number(a.nivel === 'URGENTE') || porFecha(a, b)
         ),
-        proximos: pagos
-            .filter((p) => p.vencimiento >= hoy)
-            .sort((a, b) => a.vencimiento.localeCompare(b.vencimiento) || a.clave.localeCompare(b.clave)),
+        proximos: [...cobros.proximos, ...pagos.proximos].sort(porFecha),
+        seguimiento: {
+            proximas: [...cobros.seguimiento.proximas, ...pagos.seguimiento.proximas],
+            resueltas: [...cobros.seguimiento.resueltas, ...pagos.seguimiento.resueltas],
+        },
         calculadoAt: ahora,
     };
 }

@@ -19,11 +19,12 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { RegistrarPagoCargoButton } from '@/features/cargos/components/registrar-pago-cargo-button';
 import type { Cliente } from '@/features/clients/types';
 import { PagoManualButton } from '@/features/gastos/components/pago-manual-dialog';
+import { sumarDias } from '@/features/gastos/vencimientos';
 import { hoyEnArgentina } from '@/features/services/calendario';
 import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { formatCurrency } from '@/lib/moneda';
 import { cn, formatDate } from '@/lib/utils';
-import { DIAS_AVISO_SALDO, DIAS_DETALLE_SALDO, DIAS_PROXIMOS_PAGOS } from '../motor';
+import { DIAS_ANTICIPACION, DIAS_DETALLE_SALDO } from '../motor';
 import type { Aviso, AvisoCobro, AvisoPago, AvisoResuelto, Avisos, AvisoSaldo } from '../types';
 
 const ESTILOS = {
@@ -32,6 +33,16 @@ const ESTILOS = {
     verde: 'border-green-200 bg-green-100 text-green-700',
     gris: 'text-muted-foreground',
 };
+
+// Cómo se muestra un vencimiento, según cuánto falta en Argentina.
+function situacionDe(vencimiento: string, hoy: string): { estilo: keyof typeof ESTILOS; texto: string } {
+    if (vencimiento < hoy) return { estilo: 'rojo', texto: `Venció el ${formatDate(vencimiento)}` };
+    if (vencimiento === hoy) return { estilo: 'amarillo', texto: 'Vence hoy' };
+    return {
+        estilo: vencimiento <= sumarDias(hoy, DIAS_ANTICIPACION) ? 'amarillo' : 'gris',
+        texto: `Vence el ${formatDate(vencimiento)}`,
+    };
+}
 
 function Fila({
     etiqueta,
@@ -77,17 +88,19 @@ function Fila({
 // Los cargos de cada servicio van juntos y se cobran juntos: un ingreso cubre
 // primero el cargo más viejo, así que no se puede elegir uno solo.
 function FilaCobro({ aviso, clientes }: { aviso: AvisoCobro; clientes: Cliente[] }) {
+    const hoy = hoyEnArgentina();
+    const primero = aviso.servicios.flatMap((s) => s.cobros.map((c) => c.vencimiento)).sort()[0];
     return (
         <Fila
-            etiqueta="Cobro vencido"
-            estilo="rojo"
+            etiqueta={primero < hoy ? 'Cobro vencido' : primero === hoy ? 'Cobro vence hoy' : 'Cobro por vencer'}
+            estilo={situacionDe(primero, hoy).estilo}
             titulo={
                 <span className="flex items-center gap-2">
                     <ClienteColorDot color={aviso.clienteColor} nombre={aviso.titulo} />
                     {aviso.titulo}
                 </span>
             }
-            detalle="Importe vencido. Un ingreso cubre primero el cargo más antiguo del servicio."
+            detalle={`${aviso.detalle}. Un ingreso cubre primero lo más antiguo del servicio.`}
             monto={aviso.totales.map((t) => formatCurrency(t.monto, t.moneda)).join(' + ')}
         >
             <ul className="space-y-2 rounded-md border p-3">
@@ -99,27 +112,36 @@ function FilaCobro({ aviso, clientes }: { aviso: AvisoCobro; clientes: Cliente[]
                         <div className="min-w-0">
                             <p className="text-sm">{s.nombre}</p>
                             <ul className="text-xs text-muted-foreground">
-                                {s.cargos.map((c) => (
-                                    <li key={c.id}>
-                                        Venció el {formatDate(c.vencimiento)}: falta{' '}
+                                {s.cobros.map((c) => (
+                                    <li key={`${c.clave}-${c.programado}`}>
+                                        {situacionDe(c.vencimiento, hoy).texto}: falta{' '}
                                         {formatCurrency(c.saldo, s.moneda)}
                                         {c.saldo < c.monto && ` de ${formatCurrency(c.monto, s.moneda)}`}
+                                        {c.programado && ' (programado: el cargo se crea ese día)'}
                                     </li>
                                 ))}
                             </ul>
-                            {s.pendiente > s.vencido && (
+                            {s.sugerido === null ? (
                                 <p className="text-xs text-muted-foreground">
-                                    Con lo que todavía no venció, el servicio debe{' '}
-                                    {formatCurrency(s.pendiente, s.moneda)}: es el monto que se sugiere.
+                                    Este servicio tiene algo en Pendientes: se cobra primero.
                                 </p>
+                            ) : (
+                                s.sugerido > s.total && (
+                                    <p className="text-xs text-muted-foreground">
+                                        Con lo que vence más adelante, el servicio debe{' '}
+                                        {formatCurrency(s.sugerido, s.moneda)}: es el monto que se sugiere.
+                                    </p>
+                                )
                             )}
                         </div>
-                        <RegistrarPagoCargoButton
-                            clienteId={aviso.clienteId}
-                            servicioId={s.servicioId}
-                            montoSugerido={s.pendiente}
-                            clientes={clientes}
-                        />
+                        {s.sugerido !== null && (
+                            <RegistrarPagoCargoButton
+                                clienteId={aviso.clienteId}
+                                servicioId={s.servicioId}
+                                montoSugerido={s.sugerido}
+                                clientes={clientes}
+                            />
+                        )}
                     </li>
                 ))}
             </ul>
@@ -130,29 +152,32 @@ function FilaCobro({ aviso, clientes }: { aviso: AvisoCobro; clientes: Cliente[]
 function FilaPago({ aviso }: { aviso: AvisoPago }) {
     const hoy = hoyEnArgentina();
     const vencido = aviso.vencimiento < hoy;
+    const { estilo, texto } = situacionDe(aviso.vencimiento, hoy);
     return (
         <Fila
-            etiqueta={vencido ? 'Pago vencido' : aviso.vencimiento === hoy ? 'Vence hoy' : 'Por vencer'}
-            estilo={vencido ? 'rojo' : aviso.vencimiento === hoy ? 'amarillo' : 'gris'}
+            etiqueta={vencido ? 'Pago vencido' : aviso.vencimiento === hoy ? 'Pago vence hoy' : 'Pago por vencer'}
+            estilo={estilo}
             titulo={aviso.titulo}
             detalle={
                 <>
                     Pago Manual
                     {aviso.numeroCuota && ` · Cuota ${aviso.numeroCuota} de ${aviso.cuotas}`} ·{' '}
-                    {vencido ? 'Venció' : 'Vence'} el {formatDate(aviso.vencimiento)} ·{' '}
-                    {ORIGEN_FONDOS_LABELS[aviso.origenFondos]}
+                    {texto} · {ORIGEN_FONDOS_LABELS[aviso.origenFondos]}
+                    {!aviso.sePuedePagar && ' · Se puede pagar después del vencimiento anterior'}
                 </>
             }
             monto={formatCurrency(aviso.monto, aviso.moneda)}
             accion={
-                <PagoManualButton
-                    gastoFijoId={aviso.gastoFijoId}
-                    nombre={aviso.titulo}
-                    cuotas={aviso.cuotas}
-                    origenFondos={aviso.origenFondos}
-                    pago={aviso}
-                    variant={vencido ? 'default' : 'outline'}
-                />
+                aviso.sePuedePagar && (
+                    <PagoManualButton
+                        gastoFijoId={aviso.gastoFijoId}
+                        nombre={aviso.titulo}
+                        cuotas={aviso.cuotas}
+                        origenFondos={aviso.origenFondos}
+                        pago={aviso}
+                        variant={aviso.vencimiento <= hoy ? 'default' : 'outline'}
+                    />
+                )
             }
         />
     );
@@ -230,8 +255,8 @@ function DetalleSaldo({ aviso, situacion }: { aviso: AvisoSaldo; situacion: NonN
                 )}
                 <div className="space-y-1 text-sm">
                     <p>
-                        Falta para los próximos {DIAS_AVISO_SALDO} días:{' '}
-                        <Faltante monto={situacion.faltante7} aviso={aviso} />
+                        Falta para los próximos {DIAS_ANTICIPACION} días:{' '}
+                        <Faltante monto={situacion.faltante} aviso={aviso} />
                     </p>
                     <p>
                         Falta para los próximos {DIAS_DETALLE_SALDO} días:{' '}
@@ -276,7 +301,7 @@ function FilaSaldo({ aviso }: { aviso: AvisoSaldo }) {
                     {proximo && ` No alcanza para ${proximo.nombre}, el ${formatDate(proximo.fecha)}.`}
                 </>
             }
-            monto={situacion && `Faltan ${situacion.arq ? '≈ ' : ''}${formatCurrency(situacion.faltante7, moneda)}`}
+            monto={situacion && `Faltan ${situacion.arq ? '≈ ' : ''}${formatCurrency(situacion.faltante, moneda)}`}
             accion={
                 situacion ? (
                     <DetalleSaldo aviso={aviso} situacion={situacion} />
@@ -320,17 +345,21 @@ const fechaYHora = (fecha: Date) =>
     });
 
 export function AvisosPanel({
-    avisos: { pendientes, proximos },
+    pendientes,
+    proximos,
     resueltos,
     clientes,
-}: {
-    avisos: Avisos;
+}: Pick<Avisos, 'pendientes' | 'proximos'> & {
     resueltos: AvisoResuelto[];
     clientes: Cliente[];
 }) {
     const [vista, setVista] = useState<Vista>('PENDIENTES');
     const [tipo, setTipo] = useState<Tipo>('TODOS');
-    const delTipo = (t: Tipo) => pendientes.filter((a) => t === 'TODOS' || a.tipo === t);
+    // En Próximos nunca hay avisos de saldo.
+    const tipos = vista === 'PROXIMOS' ? TIPOS.filter((t) => t.value !== 'SALDO') : TIPOS;
+    const tipoElegido = tipos.some((t) => t.value === tipo) ? tipo : 'TODOS';
+    const lista: Aviso[] = vista === 'PROXIMOS' ? proximos : pendientes;
+    const delTipo = (t: Tipo) => lista.filter((a) => t === 'TODOS' || a.tipo === t);
 
     return (
         <div className="space-y-4">
@@ -345,36 +374,31 @@ export function AvisosPanel({
                     actual={vista}
                     onChange={setVista}
                 />
-                {vista === 'PENDIENTES' && (
+                {vista !== 'RESUELTOS' && (
                     <BotoneraVistas
                         etiqueta="Tipo de aviso"
-                        vistas={TIPOS.map((t) => ({ ...t, cantidad: delTipo(t.value).length }))}
-                        actual={tipo}
+                        vistas={tipos.map((t) => ({ ...t, cantidad: delTipo(t.value).length }))}
+                        actual={tipoElegido}
                         onChange={setTipo}
                     />
                 )}
             </div>
 
-            {vista === 'PENDIENTES' && (
-                <Lista vacio="No hay asuntos pendientes.">
-                    {delTipo(tipo).map((aviso) => {
-                        if (aviso.tipo === 'COBRO') {
-                            return <FilaCobro key={aviso.clave} aviso={aviso} clientes={clientes} />;
-                        }
-                        if (aviso.tipo === 'PAGO') return <FilaPago key={aviso.clave} aviso={aviso} />;
-                        return <FilaSaldo key={aviso.clave} aviso={aviso} />;
-                    })}
-                </Lista>
-            )}
-            {vista === 'PROXIMOS' && (
+            {vista !== 'RESUELTOS' && (
                 <>
                     <p className="text-xs text-muted-foreground">
-                        Pagos manuales de hoy y los próximos {DIAS_PROXIMOS_PAGOS} días. No suman al contador.
+                        {vista === 'PENDIENTES'
+                            ? `Lo vencido y lo que vence hasta dentro de ${DIAS_ANTICIPACION} días. De los débitos automáticos, sólo si el saldo podría no alcanzar.`
+                            : `Lo siguiente de cada servicio y gasto manual que vence dentro de más de ${DIAS_ANTICIPACION} días. No suma al contador y pasa solo a Pendientes.`}
                     </p>
-                    <Lista vacio="No hay pagos manuales próximos.">
-                        {proximos.map((aviso) => (
-                            <FilaPago key={aviso.clave} aviso={aviso} />
-                        ))}
+                    <Lista vacio={vista === 'PENDIENTES' ? 'No hay asuntos pendientes.' : 'No hay cobros ni pagos próximos.'}>
+                        {delTipo(tipoElegido).map((aviso) => {
+                            if (aviso.tipo === 'COBRO') {
+                                return <FilaCobro key={aviso.clave} aviso={aviso} clientes={clientes} />;
+                            }
+                            if (aviso.tipo === 'PAGO') return <FilaPago key={aviso.clave} aviso={aviso} />;
+                            return <FilaSaldo key={aviso.clave} aviso={aviso} />;
+                        })}
                     </Lista>
                 </>
             )}
