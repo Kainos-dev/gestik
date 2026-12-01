@@ -4,6 +4,7 @@ import {
     estadoEfectivo,
     fechasDeCobro,
     hoyEnArgentina,
+    inicioPeriodoActual,
     primerCobro,
     proximoCobroSinCargo,
     proximoVencimientoAlEditar,
@@ -124,6 +125,74 @@ describe('fechasDeCobro (calendario del formulario)', () => {
         const regla = { fechaInicio: utc('2026-12-01'), frecuencia: 'MENSUAL' as const, venceFinDeMes: false };
         const nuevo = { ...regla, proximoVencimiento: primerCobro(regla), ultimoVencimiento: null, fechaFin: null, cobrarDesde: null, periodos: [] };
         expect(fechasDeCobro(nuevo, [], 2)).toEqual(['2026-12-01', '2027-01-01']);
+    });
+});
+
+describe('inicioPeriodoActual', () => {
+    const cargo = (vencimiento: string, periodo = vencimiento) => ({ periodo, vencimiento });
+
+    it('avanza el mismo día en que empieza el período, aunque el cron todavía no haya corrido', () => {
+        const s = { ...base, proximoVencimiento: utc('2026-11-15'), ultimoVencimiento: utc('2026-10-15') };
+        const cargos = [cargo('2026-10-15')];
+        expect(inicioPeriodoActual(s, cargos, '2026-11-14')).toBe('2026-10-15');
+        expect(inicioPeriodoActual(s, cargos, '2026-11-15')).toBe('2026-11-15');
+        expect(inicioPeriodoActual(s, cargos, '2027-01-20')).toBe('2027-01-15');
+    });
+
+    it('un cargo de la vieja pospago es el cobro del mes en que vence', () => {
+        const cargos = [cargo('2026-11-15', '2026-10-15'), cargo('2026-12-15', '2026-11-15')];
+        expect(inicioPeriodoActual(base, cargos, '2026-12-01')).toBe('2026-11-15');
+        expect(inicioPeriodoActual(base, cargos, '2026-12-15')).toBe('2026-12-15');
+        expect(inicioPeriodoActual(base, cargos, '2027-01-15')).toBe('2027-01-15');
+    });
+
+    it('a fin de mes: el primero empieza con el servicio y los demás, el último día', () => {
+        const s = {
+            ...base, fechaInicio: utc('2026-12-10'), venceFinDeMes: true,
+            proximoVencimiento: utc('2027-01-31'), ultimoVencimiento: utc('2026-12-31'),
+        };
+        const cargos = [cargo('2026-12-31', '2026-12-10')];
+        expect(inicioPeriodoActual(s, cargos, '2026-12-09')).toBeNull();
+        expect(inicioPeriodoActual(s, cargos, '2027-01-30')).toBe('2026-12-10');
+        expect(inicioPeriodoActual(s, cargos, '2027-01-31')).toBe('2027-01-31');
+        expect(inicioPeriodoActual(s, cargos, '2027-03-01')).toBe('2027-02-28');
+    });
+
+    it('meses cortos, anual y único', () => {
+        const dia31 = {
+            ...base, fechaInicio: utc('2027-01-31'),
+            proximoVencimiento: utc('2027-02-28'), ultimoVencimiento: utc('2027-01-31'),
+        };
+        expect(inicioPeriodoActual(dia31, [cargo('2027-01-31')], '2027-03-30')).toBe('2027-02-28');
+        expect(inicioPeriodoActual(dia31, [cargo('2027-01-31')], '2027-03-31')).toBe('2027-03-31');
+
+        const anual = {
+            ...base, frecuencia: 'ANUAL' as const, fechaInicio: utc('2025-03-10'),
+            proximoVencimiento: utc('2027-03-10'), ultimoVencimiento: utc('2026-03-10'),
+        };
+        const anuales = [cargo('2025-03-10'), cargo('2026-03-10')];
+        expect(inicioPeriodoActual(anual, anuales, '2027-03-09')).toBe('2026-03-10');
+        expect(inicioPeriodoActual(anual, anuales, '2027-03-10')).toBe('2027-03-10');
+
+        const unico = { ...base, frecuencia: 'UNICO' as const, proximoVencimiento: null };
+        expect(inicioPeriodoActual(unico, [cargo('2026-05-15')], '2026-12-01')).toBeNull();
+    });
+
+    it('reiniciado con otra fecha, ignora los períodos de antes', () => {
+        const s = {
+            ...base, fechaInicio: utc('2026-12-01'),
+            proximoVencimiento: utc('2027-01-01'), ultimoVencimiento: utc('2026-11-20'),
+        };
+        expect(inicioPeriodoActual(s, [cargo('2026-11-20')], '2026-11-30')).toBeNull();
+        expect(inicioPeriodoActual(s, [cargo('2026-11-20')], '2026-12-15')).toBe('2026-12-01');
+    });
+
+    it('no cambia por haber estado desactivado: la programación no se mueve', () => {
+        const s = {
+            ...base, proximoVencimiento: utc('2027-01-15'), ultimoVencimiento: utc('2026-12-15'),
+            periodos: [{ desde: '2027-01-10', hasta: '2027-01-20' }],
+        };
+        expect(inicioPeriodoActual(s, [cargo('2026-12-15')], '2027-01-25')).toBe('2027-01-15');
     });
 });
 

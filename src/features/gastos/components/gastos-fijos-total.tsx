@@ -140,10 +140,10 @@ export function DetalleGastosFijos({
             <table className="w-full text-sm">
                 <thead>
                     <tr className="text-left text-muted-foreground border-b">
-                        <th className="pb-2 font-medium">Gasto fijo</th>
+                        <th className="pb-2 font-medium">Gasto Fijo</th>
                         <th className="pb-2 font-medium">Frecuencia</th>
                         <th className="pb-2 font-medium text-right">Monto</th>
-                        <th className="pb-2 font-medium text-right">En pesos</th>
+                        <th className="pb-2 font-medium text-right">En Pesos</th>
                     </tr>
                 </thead>
                 <tbody>

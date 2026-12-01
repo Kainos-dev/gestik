@@ -114,7 +114,7 @@ function AccionRestaurar({ anulado }: { anulado: PagoAnulado }) {
 }
 
 const columnasAnulados: ColumnDef<PagoAnulado>[] = [
-    { id: 'fecha', header: 'Fecha del ingreso', cell: ({ row }) => formatDate(row.original.pago.fecha) },
+    { id: 'fecha', header: 'Fecha del Ingreso', cell: ({ row }) => formatDate(row.original.pago.fecha) },
     { id: 'cliente', header: 'Cliente', cell: ({ row }) => <CeldaCliente pago={row.original.pago} /> },
     { id: 'monto', header: 'Monto', cell: ({ row }) => <CeldaMonto pago={row.original.pago} /> },
     { id: 'servicio', header: 'Servicio', cell: ({ row }) => nombreServicio(row.original.pago) },

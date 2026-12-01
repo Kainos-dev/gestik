@@ -1,6 +1,6 @@
 // src/features/cargos/services.ts
 import type { EstadoCargo } from './types';
-import type { EstadoServicio } from '@/features/services/types';
+import type { EstadoPagoServicio, EstadoServicio } from '@/features/services/types';
 import { cobroIncluido, estadoEfectivo, hoyEnArgentina } from '@/features/services/calendario';
 import { desactivadoEn, type PeriodoDesactivado } from '@/features/vigencia/periodos';
 import { dateToSqlDateString } from '@/lib/utils';
@@ -44,24 +44,31 @@ export function puedeQuitarse(
  * "vencimiento" es el inicio del PRÓXIMO período (no el "periodo" del cargo
  * en sí) — así el cargo se mantiene PENDIENTE/PARCIAL durante todo su ciclo
  * de facturación y sólo se marca atrasado cuando arrancaría el siguiente.
+ * "Hoy" es el día en Argentina, no el del servidor (Vercel corre en UTC): si no,
+ * lo que vence hoy figuraría vencido desde las 21:00.
  */
-export function calcularEstadoCargo(monto: number, montoCubierto: number, vencimiento: Date): EstadoCargo {
+export function calcularEstadoCargo(
+    monto: number,
+    montoCubierto: number,
+    vencimiento: Date,
+    hoy: string = hoyEnArgentina()
+): EstadoCargo {
     if (montoCubierto >= monto) return 'PAGADO';
-
-    // "vencimiento" se guarda como medianoche UTC del día elegido (igual
-    // criterio que formatDate usa para mostrarlo), así que hay que leerlo con
-    // los getters UTC acá también — truncar con setHours() local lo corre un
-    // día para atrás en timezones negativos (ej. Argentina).
-    const fechaVencimiento = new Date(vencimiento);
-    const vencimientoUTC = Date.UTC(
-        fechaVencimiento.getUTCFullYear(),
-        fechaVencimiento.getUTCMonth(),
-        fechaVencimiento.getUTCDate(),
-    );
-
-    const hoy = new Date();
-    const hoyLocal = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
-
-    if (vencimientoUTC < hoyLocal) return 'VENCIDO';
+    if (dateToSqlDateString(new Date(vencimiento)) < hoy) return 'VENCIDO';
     return montoCubierto > 0 ? 'PARCIAL' : 'PENDIENTE';
+}
+
+/**
+ * Estado de pago de un servicio, calculado sólo a partir de sus cargos:
+ * ATRASADO si alguno venció y le falta cobrar algo (aunque sea una parte). No
+ * depende de si el servicio está activo: uno desactivado o finalizado puede
+ * seguir debiendo.
+ */
+export function calcularEstadoPagoServicio(
+    cargos: { monto: number; montoCubierto: number; vencimiento: Date }[],
+    hoy: string = hoyEnArgentina()
+): EstadoPagoServicio {
+    return cargos.some((c) => calcularEstadoCargo(c.monto, c.montoCubierto, c.vencimiento, hoy) === 'VENCIDO')
+        ? 'ATRASADO'
+        : 'AL_DIA';
 }

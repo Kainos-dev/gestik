@@ -1,9 +1,11 @@
 // src/features/cargos/components/cargos-table.tsx
 'use client';
 
+import { useState } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { Cargo } from '../types';
 import { calcularEstadoCargo } from '../services';
+import { BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
@@ -103,9 +105,39 @@ function columnas(clientes: Cliente[], pendientesPorServicio: Map<string, number
     ];
 }
 
+type Vista = 'PENDIENTES' | 'COBRADOS' | 'TODOS';
+
+const VISTAS: { value: Vista; label: string }[] = [
+    { value: 'PENDIENTES', label: 'Pendientes' },
+    { value: 'COBRADOS', label: 'Cobrados' },
+    { value: 'TODOS', label: 'Todos' },
+];
+
+// "Pendientes" es todo lo que falta cobrar, aunque sea una parte: pendientes,
+// parciales y vencidos.
+function perteneceAVista(cargo: Cargo, vista: Vista): boolean {
+    if (vista === 'TODOS') return true;
+    const cobrado = calcularEstadoCargo(cargo.monto, cargo.montoCubierto, cargo.vencimiento) === 'PAGADO';
+    return cobrado === (vista === 'COBRADOS');
+}
+
 export function CargosTable({ cargos, clientes }: { cargos: Cargo[]; clientes: Cliente[] }) {
+    const [vista, setVista] = useState<Vista>('PENDIENTES');
+    // Sobre todos los cargos, no sólo los de la vista elegida.
     const pendientesPorServicio = totalPendientePorServicio(cargos);
     return (
-        <DataTable columns={columnas(clientes, pendientesPorServicio)} data={cargos} searchPlaceholder="Buscar cargo..." />
+        <DataTable
+            columns={columnas(clientes, pendientesPorServicio)}
+            data={cargos.filter((c) => perteneceAVista(c, vista))}
+            searchPlaceholder="Buscar Cargo"
+            filtros={
+                <BotoneraVistas
+                    etiqueta="Vista de cargos"
+                    vistas={VISTAS.map((v) => ({ ...v, cantidad: cargos.filter((c) => perteneceAVista(c, v.value)).length }))}
+                    actual={vista}
+                    onChange={setVista}
+                />
+            }
+        />
     );
 }

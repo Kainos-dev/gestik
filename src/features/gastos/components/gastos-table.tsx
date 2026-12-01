@@ -33,7 +33,7 @@ function columnasGasto<T extends Gasto>(): ColumnDef<T>[] {
         },
         {
             accessorKey: 'gastoFijoNombre',
-            header: 'Gasto fijo',
+            header: 'Gasto Fijo',
             cell: ({ row }) => row.original.gastoFijoNombre ?? '—',
         },
     ];

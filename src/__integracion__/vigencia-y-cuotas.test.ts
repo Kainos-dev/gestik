@@ -27,6 +27,8 @@ describe.skipIf(!url)('Desactivaciones y cuotas en PostgreSQL local', async () =
     const { registrarMovimientoCuenta } = await import('@/features/balance-mensual/actions');
     const { getCargos } = await import('@/features/cargos/queries');
     const { quitarCargo } = await import('@/features/cargos/actions');
+    const { calcularEstadoCargo } = await import('@/features/cargos/services');
+    const { anularPago, crearPago, restaurarPago } = await import('@/features/pagos/actions');
     const { PLAN_NO_SE_DESACTIVA } = await import('@/features/gastos/cuotas');
     const { crearDeuda, reponerDeuda } = await import('@/features/deudas/actions');
 
@@ -44,6 +46,8 @@ describe.skipIf(!url)('Desactivaciones y cuotas en PostgreSQL local', async () =
         await pool.query('DELETE FROM gastos WHERE gasto_fijo_id = ANY($1)', [gastosFijos]);
         await pool.query('DELETE FROM gastos_fijos WHERE id = ANY($1)', [gastosFijos]);
         await pool.query('DELETE FROM historial_ediciones WHERE registro_id = ANY($1)', [gastosFijos]);
+        await pool.query(`DELETE FROM registros_anulados WHERE datos->>'cliente_id' = ANY($1)`, [clientes]);
+        await pool.query('DELETE FROM pagos WHERE cliente_id = ANY($1)', [clientes]);
         await pool.query('DELETE FROM cargos WHERE cliente_id = ANY($1)', [clientes]);
         await pool.query('DELETE FROM servicios WHERE cliente_id = ANY($1)', [clientes]);
         await pool.query('DELETE FROM clientes WHERE id = ANY($1)', [clientes]);
@@ -84,13 +88,12 @@ describe.skipIf(!url)('Desactivaciones y cuotas en PostgreSQL local', async () =
 
         el('2027-02-10');
         await servicios.renovarServiciosVencidos();
-        expect((await servicios.renovarServicio(id)).ok).toBe(false);
+        expect(await cargosDe(id)).toEqual(['2027-01-01']);
         expect((await servicios.desactivarServicio(id, '2027-02-10')).ok).toBe(false);
         // Reactivación programada: sigue desactivado hasta ese día y ya se proyecta marzo.
         expect(await servicios.reactivarServicio(id, '2027-03-01')).toEqual({ ok: true });
         expect((await getServicioById(id))!.estadoEfectivo).toBe('PAUSADO');
         expect([await enBalance(id, '2027-02-01'), await enBalance(id, '2027-03-01')]).toEqual([0, 1]);
-        expect((await servicios.renovarServicio(id)).ok).toBe(false);
 
         el('2027-03-01');
         expect((await getServicioById(id))!.estadoEfectivo).toBe('ACTIVO');
@@ -125,7 +128,9 @@ describe.skipIf(!url)('Desactivaciones y cuotas en PostgreSQL local', async () =
     it('avisa los cargos en conflicto, no guarda sin confirmar, los conserva y permite quitarlos', async () => {
         el('2027-01-15');
         const { id } = await crearServicio('2027-01-01');
-        await servicios.renovarServicio(id); // adelanta el del 1/2
+        el('2027-02-01');
+        await servicios.renovarServiciosVencidos(); // genera el del 1/2
+        el('2027-01-15');
         expect(await servicios.desactivarServicio(id, '2027-01-15')).toMatchObject({
             ok: false, cargosPosteriores: [{ vencimiento: '2027-02-01', monto: 1000 }],
         });
@@ -167,6 +172,75 @@ describe.skipIf(!url)('Desactivaciones y cuotas en PostgreSQL local', async () =
         el('2027-04-11');
         await servicios.renovarServiciosVencidos();
         expect(await cargosDe(id)).toEqual(['2027-01-10', '2027-04-10']);
+    });
+
+    const cobrar = async (id: string, monto: string) => {
+        const { clienteId } = (await getServicioById(id))!;
+        expect(await crearPago({
+            clienteId, servicioId: id, fecha: new Date(), montoPagado: monto,
+            monedaPago: 'ARS', metodoPago: 'TRANSFERENCIA',
+        })).toMatchObject({ ok: true });
+        const { rows } = await pool.query(
+            'SELECT id FROM pagos WHERE servicio_id = $1 ORDER BY created_at DESC LIMIT 1', [id]
+        );
+        return rows[0].id as string;
+    };
+    const estadoPago = async (id: string) => {
+        const servicio = (await getServicioById(id))!;
+        // Siempre igual a lo que muestra Ingresos → Cargos.
+        const vencidos = (await getCargos()).filter(
+            (c) => c.servicioId === id && calcularEstadoCargo(c.monto, c.montoCubierto, c.vencimiento) === 'VENCIDO'
+        );
+        expect(servicio.estadoPago).toBe(vencidos.length > 0 ? 'ATRASADO' : 'AL_DIA');
+        return servicio.estadoPago;
+    };
+
+    it('el estado de pago cambia al vencer, cobrar, anular y restaurar, sin tocar el servicio', async () => {
+        el('2027-01-10');
+        const { id } = await crearServicio('2027-01-10');
+        expect(await estadoPago(id)).toBe('AL_DIA'); // vence hoy
+        const antes = (await pool.query('SELECT * FROM servicios WHERE id = $1', [id])).rows;
+        el('2027-01-11');
+        expect(await estadoPago(id)).toBe('ATRASADO');
+        await cobrar(id, '999,99');
+        expect(await estadoPago(id)).toBe('ATRASADO'); // cobro parcial
+        const pago = await cobrar(id, '0,01');
+        expect(await estadoPago(id)).toBe('AL_DIA');
+        expect(await anularPago(pago, 'Prueba de anulación')).toMatchObject({ ok: true });
+        expect(await estadoPago(id)).toBe('ATRASADO');
+        const { rows: [anulado] } = await pool.query('SELECT id FROM registros_anulados WHERE registro_id = $1', [pago]);
+        expect(await restaurarPago(anulado.id)).toMatchObject({ ok: true });
+        expect(await estadoPago(id)).toBe('AL_DIA');
+        expect((await pool.query('SELECT * FROM servicios WHERE id = $1', [id])).rows).toEqual(antes);
+
+        // El cron genera el siguiente, que vence hoy: sigue al día.
+        el('2027-02-10');
+        await servicios.renovarServiciosVencidos();
+        expect(await cargosDe(id)).toEqual(['2027-01-10', '2027-02-10']);
+        expect(await estadoPago(id)).toBe('AL_DIA');
+        expect((await getServicioById(id))!.inicioPeriodoActual).toBe('2027-02-10');
+        el('2027-02-11');
+        expect(await estadoPago(id)).toBe('ATRASADO');
+
+        // Finalizado sigue debiendo, pero ya no tiene un período en curso.
+        await pool.query(`UPDATE servicios SET fecha_fin = '2027-02-15' WHERE id = $1`, [id]);
+        el('2027-02-16');
+        expect(await getServicioById(id)).toMatchObject({ estadoEfectivo: 'FINALIZADO', inicioPeriodoActual: null });
+        expect(await estadoPago(id)).toBe('ATRASADO');
+    });
+
+    it('al quitar el cargo vencido de un período desactivado queda al día', async () => {
+        el('2027-01-15');
+        const { id } = await crearServicio('2027-01-10');
+        await cobrar(id, '1000');
+        el('2027-02-12');
+        await servicios.renovarServiciosVencidos();
+        expect(await servicios.desactivarServicio(id, '2027-02-10', true)).toEqual({ ok: true });
+        expect(await estadoPago(id)).toBe('ATRASADO');
+        expect((await getServicioById(id))!.inicioPeriodoActual).toBeNull();
+        const cargo = (await getCargos()).find((c) => c.servicioId === id && c.sePuedeQuitar)!;
+        expect(await quitarCargo(cargo.id, 'No corresponde')).toEqual({ ok: true });
+        expect(await estadoPago(id)).toBe('AL_DIA');
     });
 
     // ─── Gastos fijos ───────────────────────────────────────────────────────

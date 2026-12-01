@@ -91,6 +91,7 @@ async function resolverConversion(parsed: PagoParseado, anterior?: PagoAnterior)
 
 function revalidarPagos(clienteId: string) {
     revalidatePath('/pagos');
+    revalidatePath('/clientes-y-servicios'); // el Estado de Pago de cada servicio
     revalidatePath('/gestion');
     revalidatePath('/dashboard');
     revalidatePath(`/clientes/${clienteId}`);

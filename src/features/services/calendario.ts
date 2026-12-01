@@ -1,6 +1,6 @@
 // src/features/services/calendario.ts
 // Calendario de cobros de un servicio (lógica pura, sin base de datos). Es la
-// ÚNICA fuente de las fechas de cobro: la usan la renovación (cron y botón),
+// ÚNICA fuente de las fechas de cobro: la usan la renovación automática (cron),
 // la proyección de Balance Mensual, la tabla de Servicios y el calendario del
 // formulario, así que no pueden dar resultados distintos.
 //
@@ -94,6 +94,38 @@ export function proximoCobroSinCargo(servicio: CalendarioServicio): Date | null 
         desactivadoEn(servicio.periodos, dateToSqlDateString(fecha));
     cobro = saltear(cobro, servicio, yaPaso);
     return cobro && cobroIncluido(cobro, servicio.fechaFin) ? cobro : null;
+}
+
+/**
+ * Día ("YYYY-MM-DD") en que empezó el período que está en curso "hoy", o null
+ * si es un servicio único o todavía no empezó. Sale de los cargos reales y,
+ * después del último, de la misma programación con la que se generan: no
+ * cambia si el cron se atrasa ni si se quita un cargo. Tampoco por los días
+ * desactivados, que no mueven la programación.
+ *
+ * Un cargo es el cobro del mes en que vence: su período empieza ese día, salvo
+ * el primero de uno "a fin de mes", que empieza en "periodo" (mismo mes) y vence
+ * después. Si vence en otro mes es de la vieja "pospago" (ver arriba).
+ */
+export function inicioPeriodoActual(
+    servicio: CalendarioServicio,
+    cargos: { periodo: string; vencimiento: string }[],
+    hoy: string = hoyEnArgentina()
+): string | null {
+    const inicio = dateToSqlDateString(new Date(servicio.fechaInicio));
+    if (servicio.frecuencia === 'UNICO' || inicio > hoy) return null;
+
+    const inicios = cargos.map(({ periodo, vencimiento }) =>
+        periodo.slice(0, 7) === vencimiento.slice(0, 7) ? periodo : vencimiento
+    );
+    let sinCargo = proximoCobroSinCargo({ ...servicio, fechaFin: null, cobrarDesde: null, periodos: [] });
+    for (let i = 0; sinCargo && i < MAX_SALTOS && dateToSqlDateString(sinCargo) <= hoy; i++) {
+        inicios.push(dateToSqlDateString(sinCargo));
+        sinCargo = siguienteCobro(sinCargo, servicio);
+    }
+
+    // Los anteriores a "inicio" son de antes de que se reiniciara con otra fecha.
+    return inicios.reduce((max, dia) => (dia <= hoy && dia > max ? dia : max), inicio);
 }
 
 /**

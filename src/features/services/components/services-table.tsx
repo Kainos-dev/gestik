@@ -4,8 +4,6 @@
 import { useState } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { Servicio } from '../types';
-import { calcularEstadoRenovacion } from '../services';
-import { RenovarServicioDialog } from './renovar-servicio-dialog';
 import { EditarServicioDialog } from './edit-service-dialog';
 import { NuevoServicioDialog } from './new-service-dialog';
 import { BotoneraVistas } from '@/components/shared/barra-herramientas';
@@ -14,17 +12,10 @@ import { BotonVigencia, DetalleVigencia } from '@/features/vigencia/components/v
 import { vigenciaDeServicio } from './vigencia-servicio';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
-import { TIPO_SERVICIO_LABELS, FRECUENCIA_LABELS } from '@/lib/constants';
-import { formatDate, formatDateLocal } from '@/lib/utils';
+import { TIPO_SERVICIO_LABELS } from '@/lib/constants';
+import { formatDate } from '@/lib/utils';
 import { formatCurrency } from '@/lib/moneda';
 import { Cliente } from '@/features/clients/types';
-
-// Los títulos largos van en dos renglones: así entran los botones a 1440 px.
-function titulo(texto: string) {
-  return function Titulo() {
-    return <span className="inline-block w-20 py-1 leading-tight whitespace-normal">{texto}</span>;
-  };
-}
 
 function construirColumnas(clientes: Cliente[]): ColumnDef<Servicio>[] {
   return [
@@ -54,31 +45,6 @@ function construirColumnas(clientes: Cliente[]): ColumnDef<Servicio>[] {
       cell: ({ row }) => formatCurrency(row.original.precio, row.original.moneda),
     },
     {
-      accessorKey: 'frecuencia',
-      header: 'Frecuencia',
-      cell: ({ row }) => FRECUENCIA_LABELS[row.original.frecuencia],
-    },
-    {
-      accessorKey: 'proximoCobro',
-      header: titulo('Próx. renovación'),
-      cell: ({ row }) =>
-        // Si se pausó o finalizó a mano, no se genera hasta reactivarlo.
-        row.original.estado === 'ACTIVO' && row.original.proximoCobro ? formatDate(row.original.proximoCobro) : '—',
-    },
-    {
-      accessorKey: 'fechaFin',
-      header: 'Finaliza',
-      cell: ({ row }) => (row.original.fechaFin ? formatDate(row.original.fechaFin) : '—'),
-    },
-    {
-      id: 'estadoPago',
-      header: titulo('Estado de pago'),
-      cell: ({ row }) => {
-        const estadoPago = calcularEstadoRenovacion(row.original.estadoEfectivo, row.original.proximoCobro);
-        return estadoPago ? <StatusBadge value={estadoPago} /> : <span className="text-muted-foreground text-sm">—</span>;
-      },
-    },
-    {
       accessorKey: 'estadoEfectivo',
       header: 'Estado',
       cell: ({ row }) => (
@@ -89,17 +55,21 @@ function construirColumnas(clientes: Cliente[]): ColumnDef<Servicio>[] {
       ),
     },
     {
-      accessorKey: 'createdAt',
-      header: titulo('Fecha de creación'),
-      cell: ({ row }) => formatDateLocal(row.original.createdAt),
+      accessorKey: 'inicioPeriodoActual',
+      header: 'Inicio del Período Actual',
+      cell: ({ row }) => (row.original.inicioPeriodoActual ? formatDate(row.original.inicioPeriodoActual) : '—'),
+    },
+    {
+      accessorKey: 'estadoPago',
+      header: 'Estado de Pago',
+      cell: ({ row }) => <StatusBadge value={row.original.estadoPago} />,
     },
     {
       id: 'acciones',
-      header: '',
+      header: () => <div className="text-right">Acciones</div>,
       cell: ({ row }) => (
         <div className="flex items-center justify-end gap-1">
           <EditarServicioDialog servicio={row.original} clientes={clientes} />
-          <RenovarServicioDialog servicio={row.original} />
           <BotonVigencia datos={vigenciaDeServicio(row.original)} />
         </div>
       ),

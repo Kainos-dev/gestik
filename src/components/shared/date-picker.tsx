@@ -28,7 +28,7 @@ interface DatePickerProps {
     onClear?: () => void;
 }
 
-// Igual criterio que formatDate/calcularEstadoCargo/calcularEstadoRenovacion:
+// Igual criterio que formatDate/calcularEstadoCargo:
 // una fecha "elegida" en un form se guarda como medianoche UTC del día
 // seleccionado, sin importar la timezone de quien la eligió. Esto reproduce
 // exactamente lo que el <input type="date"> nativo ya producía (z.coerce.date()

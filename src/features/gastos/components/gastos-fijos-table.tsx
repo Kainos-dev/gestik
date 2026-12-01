@@ -155,7 +155,7 @@ const columnas = (cotizacion: CotizacionCripto | null): ColumnDef<GastoFijo>[] =
     {
         id: 'cuenta',
         accessorFn: cuentaDePago,
-        header: 'Cuenta de pago',
+        header: 'Cuenta de Pago',
         cell: ({ row }) => <Badge variant="outline">{cuentaDePago(row.original)}</Badge>,
     },
     {
@@ -169,7 +169,7 @@ const columnas = (cotizacion: CotizacionCripto | null): ColumnDef<GastoFijo>[] =
     },
     {
         accessorKey: 'proximoVencimiento',
-        header: 'Próx. vencimiento',
+        header: 'Próx. Vencimiento',
         cell: ({ row }) => {
             // Sólo si va a generar un pago: desactivado sin fecha de reactivación o terminado, no hay próximo.
             const proximo = row.original.estado === 'ACTIVO' ? proximoPago(row.original) : null;

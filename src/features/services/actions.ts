@@ -17,7 +17,7 @@ import {
 } from "./calendario";
 import type { ResultadoServicio } from "./types";
 import { guardarReactivacion, insertarPeriodo, leerPeriodos } from "@/features/vigencia/db";
-import { desactivadoEn, errorAlDesactivar, errorAlReactivar, type Vigencia } from "@/features/vigencia/periodos";
+import { errorAlDesactivar, errorAlReactivar, type Vigencia } from "@/features/vigencia/periodos";
 import { dateToSqlDateString } from "@/lib/utils";
 
 function revalidarServicios() {
@@ -42,8 +42,8 @@ async function enTransaccion<T>(fn: (client: PoolClient) => Promise<T>): Promise
   }
 }
 
-// Bloquea el servicio y recién después lee sus cargos: así el cron, el botón
-// "Renovar" y una edición simultánea no pueden generar dos veces el mismo cobro.
+// Bloquea el servicio y recién después lee sus cargos: así el cron y
+// una edición simultánea no pueden generar dos veces el mismo cobro.
 async function bloquearServicio(client: PoolClient, id: string) {
   const { rows } = await client.query(
     `SELECT s.*, s.fecha_fin::text AS fecha_fin, s.cobrar_desde::text AS cobrar_desde
@@ -159,7 +159,7 @@ export async function editarServicio(
     if (reactiva) {
       const hasta = new Date();
       let ciclos = 0;
-      while (ciclos < MAX_CICLOS_CATCH_UP && (await generarProximoCobro(client, id, { hasta }))) ciclos++;
+      while (ciclos < MAX_CICLOS_CATCH_UP && (await generarProximoCobro(client, id, hasta))) ciclos++;
       bloqueado = (await bloquearServicio(client, id))!;
     }
 
@@ -324,46 +324,26 @@ export async function reactivarServicio(id: string, fecha: string): Promise<Resu
 // Genera el cargo del próximo cobro que todavía no lo tiene y avanza
 // proximo_vencimiento. Devuelve false si no corresponde generar ninguno: el
 // servicio no está activo, terminó, o el cobro es posterior a "hasta". Uno
-// desactivado sólo recibe, con "hasta" (cron), los cobros anteriores que
-// faltaban; a mano no se renueva.
-// Compartido entre la renovación manual y la automática.
-async function generarProximoCobro(
-  client: PoolClient,
-  servicioId: string,
-  { hasta, nuevoPrecio }: { hasta?: Date; nuevoPrecio?: number },
-): Promise<boolean> {
+// desactivado sólo recibe los cobros anteriores que faltaban.
+async function generarProximoCobro(client: PoolClient, servicioId: string, hasta: Date): Promise<boolean> {
   const bloqueado = await bloquearServicio(client, servicioId);
   if (!bloqueado || bloqueado.servicio.estado !== "ACTIVO") return false;
   const { servicio, calendario } = bloqueado;
-  if (!hasta && desactivadoEn(calendario.periodos, hoyEnArgentina())) return false;
 
   const cobro = proximoCobroSinCargo(calendario);
-  if (!cobro || (hasta && cobro > hasta)) return false;
+  if (!cobro || cobro > hasta) return false;
 
-  // El cargo copia para siempre el precio vigente al generarse; si cambió,
-  // el servicio también lo toma para los próximos ciclos.
-  const precio = nuevoPrecio ?? Number(servicio.precio);
+  // El cargo copia el precio vigente al generarse.
   await client.query(
     `INSERT INTO cargos (cliente_id, servicio_id, periodo, vencimiento, monto, moneda)
      VALUES ($1, $2, $3, $3, $4, $5)`,
-    [servicio.cliente_id, servicio.id, cobro, precio, servicio.moneda],
+    [servicio.cliente_id, servicio.id, cobro, servicio.precio, servicio.moneda],
   );
   await client.query(
-    `UPDATE servicios SET proximo_vencimiento = $1, precio = $2, updated_at = now() WHERE id = $3`,
-    [siguienteCobro(cobro, calendario), precio, servicio.id],
+    `UPDATE servicios SET proximo_vencimiento = $1, updated_at = now() WHERE id = $2`,
+    [siguienteCobro(cobro, calendario), servicio.id],
   );
   return true;
-}
-
-export async function renovarServicio(servicioId: string, nuevoPrecio?: number): Promise<ResultadoServicio> {
-  if (nuevoPrecio !== undefined && !(nuevoPrecio > 0)) {
-    return { ok: false, error: "El precio debe ser mayor a 0" };
-  }
-  if (!(await enTransaccion((client) => generarProximoCobro(client, servicioId, { nuevoPrecio })))) {
-    return { ok: false, error: "El servicio no está activo o no tiene más cobros antes de su finalización" };
-  }
-  revalidarServicios();
-  return { ok: true };
 }
 
 // Se llama desde el cron diario (/api/cron/renovar-servicios): genera los
@@ -387,7 +367,7 @@ export async function renovarServiciosVencidos() {
   for (const { id } of rows) {
     let ciclos = 0;
     try {
-      while (ciclos < MAX_CICLOS_CATCH_UP && (await enTransaccion((c) => generarProximoCobro(c, id, { hasta })))) ciclos++;
+      while (ciclos < MAX_CICLOS_CATCH_UP && (await enTransaccion((c) => generarProximoCobro(c, id, hasta)))) ciclos++;
     } catch (err) {
       errores.push({ servicioId: id, error: err instanceof Error ? err.message : String(err) });
     }

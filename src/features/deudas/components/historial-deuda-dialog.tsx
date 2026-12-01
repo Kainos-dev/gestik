@@ -95,7 +95,7 @@ export function HistorialDeudaDialog({ deuda, reposiciones }: { deuda: Deuda; re
                                     <TableHead>Pagado</TableHead>
                                     <TableHead>Cotización</TableHead>
                                     <TableHead>Cuenta</TableHead>
-                                    <TableHead>Estado y notas</TableHead>
+                                    <TableHead>Estado y Notas</TableHead>
                                     <TableHead>Acciones</TableHead>
                                 </TableRow>
                             </TableHeader>

@@ -38,7 +38,7 @@ export function DetalleFacturado({ cargos }: { cargos: CargoFacturadoMes[] }) {
                     <th className="pb-2 font-medium">Servicio</th>
                     <th className="pb-2 font-medium">Vence</th>
                     <th className="pb-2 font-medium">Estado</th>
-                    <th className="pb-2 font-medium text-right">Entra en el mes</th>
+                    <th className="pb-2 font-medium text-right">Entra en el Mes</th>
                 </tr>
             </thead>
             <tbody>
@@ -129,8 +129,8 @@ export function DetalleVencido({ saldos }: { saldos: SaldoCliente[] }) {
             <thead>
                 <tr className="text-left text-muted-foreground border-b">
                     <th className="pb-2 font-medium">Cliente</th>
-                    <th className="pb-2 font-medium">Cargos vencidos</th>
-                    <th className="pb-2 font-medium text-right">Saldo vencido</th>
+                    <th className="pb-2 font-medium">Cargos Vencidos</th>
+                    <th className="pb-2 font-medium text-right">Saldo Vencido</th>
                 </tr>
             </thead>
             <tbody>

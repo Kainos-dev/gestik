@@ -5,12 +5,23 @@ import { Servicio, mapServicio } from "./types";
 
 // Lo que mapServicio necesita además de s.*: las fechas date como texto (van después
 // de s.* para pisar la versión Date), los períodos en que estuvo desactivado y
-// los vencimientos de sus cargos.
+// sus cargos, con cuánto se cobró de cada uno (los pagos del servicio cubren
+// primero el más viejo, igual que getCargos en cargos/queries.ts).
 const COLUMNAS = `s.*, s.fecha_fin::text AS fecha_fin, s.cobrar_desde::text AS cobrar_desde,
        ${sqlPeriodos("servicio_id", "s.id")} AS periodos,
        (SELECT MAX(g.vencimiento) FROM cargos g WHERE g.servicio_id = s.id) AS ultimo_vencimiento,
-       ARRAY(SELECT to_char(g.vencimiento AT TIME ZONE 'UTC', 'YYYY-MM-DD')
-             FROM cargos g WHERE g.servicio_id = s.id ORDER BY 1) AS vencimientos`;
+       COALESCE((SELECT json_agg(json_build_object(
+                          'periodo', to_char(g.periodo AT TIME ZONE 'UTC', 'YYYY-MM-DD'),
+                          'vencimiento', to_char(g.vencimiento AT TIME ZONE 'UTC', 'YYYY-MM-DD'),
+                          'monto', g.monto,
+                          'monto_cubierto', LEAST(g.monto, GREATEST(0, g.pagado - (g.acumulado - g.monto)))))
+                 FROM (SELECT o.periodo, o.vencimiento, o.monto,
+                              SUM(o.monto) OVER (
+                                ORDER BY o.periodo, o.created_at, o.id
+                                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                              ) AS acumulado,
+                              (SELECT COALESCE(SUM(p.monto), 0) FROM pagos p WHERE p.servicio_id = s.id) AS pagado
+                       FROM cargos o WHERE o.servicio_id = s.id) g), '[]'::json) AS cargos`;
 
 // Listado global (para /servicios) con el nombre del cliente vía JOIN
 export async function getServicios(): Promise<Servicio[]> {
