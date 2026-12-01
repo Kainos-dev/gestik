@@ -375,7 +375,8 @@ export function GastoFijoForm({ gastoFijo, onSuccess }: GastoFijoFormProps) {
                     />
                     {watch('origenFondos') === 'ARQ' && moneda === 'USD' && (
                         <p className="text-xs text-muted-foreground">
-                            Usa los USDC que haya y, por lo que falte, descuenta pesos al dólar cripto venta (estimado).
+                            Gestik descuenta primero los USDC (regla provisional, sin confirmar con ARQ) y, por lo
+                            que falte, pesos al dólar cripto venta (estimado).
                         </p>
                     )}
                     {errors.origenFondos && <p className="text-sm text-red-600">{errors.origenFondos.message}</p>}

@@ -26,6 +26,7 @@ function DetalleConversion({ gasto }: { gasto: Gasto }) {
             {c.usdc > 0 && `${c.usdc.toLocaleString('es-AR', { maximumFractionDigits: 6 })} USDC + `}
             {formatCurrency(c.ars, 'ARS')} a {formatCurrency(c.cotizacion, 'ARS')}. Conversión estimada
             {c.programado && ', según la programación'} (sin confirmar)
+            {c.usdc > 0 && '. Usar primero los USDC es una regla provisional de Gestik'}
         </p>
     );
 }

@@ -186,7 +186,7 @@ function Contenido({ gastoFijoId, origenFondos, pago, onListo }: PagoManualProps
                 <p className="text-xs text-muted-foreground">
                     Al registrarlo se descuenta{' '}
                     {cuenta === 'ARQ' && pago.moneda === 'USD'
-                        ? 'de ARQ: los USDC que haya y, por lo que falte, pesos al dólar cripto venta (estimado)'
+                        ? 'de ARQ: primero los USDC (regla provisional de Gestik, sin confirmar con ARQ) y, por lo que falte, pesos al dólar cripto venta (estimado)'
                         : `de ${ORIGEN_FONDOS_LABELS[cuenta]}`}
                     . Un pago cierra todo el vencimiento, aunque el monto sea distinto.
                 </p>

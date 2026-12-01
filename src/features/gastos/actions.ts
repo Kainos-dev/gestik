@@ -450,7 +450,8 @@ const SIN_COTIZACION_ARQ =
     'No hay una cotización cripto reciente para calcular cuántos pesos convierte ARQ: no se registró ni se descontó nada. Probá de nuevo más tarde.';
 
 // De qué saldos de ARQ sale un pago en dólares: los USDC que haya y, sólo por lo
-// que falte, pesos a la cotización cripto venta. Es una estimación (Gestik no ve
+// que falte, pesos a la cotización cripto venta (el orden es una regla
+// provisional, ver repartirPagoArq). Es una estimación (Gestik no ve
 // los movimientos de ARQ) y no registra ninguna compra de USDC. null = no hay
 // nada que convertir. El bloqueo hace que dos débitos simultáneos no cuenten
 // con los mismos USDC. Tira si hay que convertir y no hay cotización.

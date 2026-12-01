@@ -73,7 +73,8 @@ export interface ConversionArq {
 
 /**
  * Reparte un pago en dólares: primero los USDC que haya y, sólo lo que falte,
- * pesos a la cotización cripto venta. Cada dólar sale de un único lado. null =
+ * pesos a la cotización cripto venta. Usar primero los USDC es una regla
+ * PROVISIONAL de Gestik: no está confirmado en qué orden los usa ARQ. Cada dólar sale de un único lado. null =
  * alcanza con los USDC, no hay nada que convertir. Es una estimación.
  */
 export function repartirPagoArq(monto: number, usdc: number, venta: number): ConversionArq | null {
