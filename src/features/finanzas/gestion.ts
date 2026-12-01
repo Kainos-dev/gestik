@@ -50,24 +50,25 @@ async function getMovimientos(hoy: string): Promise<Movimiento[]> {
            SELECT 'INGRESO' AS concepto, p.id, (p.fecha AT TIME ZONE 'UTC')::date AS dia,
                   c.id AS grupo, c.nombre, c.color,
                   COALESCE(p.moneda_pago, p.moneda)::text AS moneda, COALESCE(p.monto_pagado, p.monto) AS monto,
-                  false AS automatico
+                  false AS automatico, NULL::numeric AS cotizacion_arq
            FROM pagos p JOIN clientes c ON c.id = p.cliente_id
            UNION ALL
            SELECT 'GASTO', g.id, (g.fecha AT TIME ZONE 'UTC')::date, g.categoria::text, g.descripcion, NULL,
-                  g.moneda::text, g.monto, g.gasto_fijo_id IS NOT NULL AND g.vencimiento_id IS NULL
+                  g.moneda::text, g.monto, g.gasto_fijo_id IS NOT NULL AND g.vencimiento_id IS NULL, g.arq_cotizacion
            FROM gastos g
            UNION ALL
            SELECT 'DEVOLUCION', r.id, (r.fecha AT TIME ZONE 'UTC')::date, d.id, d.descripcion, NULL,
-                  r.moneda_pago::text, r.monto_pagado, false
+                  r.moneda_pago::text, r.monto_pagado, false, NULL
            FROM reposiciones_deuda r JOIN deudas d ON d.id = r.deuda_id
            WHERE r.anulada_at IS NULL
            UNION ALL
            SELECT 'FACTURADO', k.id, (k.vencimiento AT TIME ZONE 'UTC')::date, c.id, c.nombre, c.color,
-                  k.moneda::text, k.monto, false
+                  k.moneda::text, k.monto, false, NULL
            FROM cargos k JOIN clientes c ON c.id = k.cliente_id
          )
          SELECT m.*, m.dia::text AS dia,
-                CASE WHEN m.moneda = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('LEAST(m.dia, $2::date)')} END AS tipo_cambio
+                CASE WHEN m.moneda = 'ARS' THEN 1
+                     ELSE COALESCE(m.cotizacion_arq, ${sqlCotizacionBlueVenta('LEAST(m.dia, $2::date)')}) END AS tipo_cambio
          FROM movimientos m
          WHERE m.dia >= $1::date
          ORDER BY m.dia, m.id`,
@@ -84,6 +85,7 @@ async function getMovimientos(hoy: string): Promise<Movimiento[]> {
         monto: Number(r.monto),
         tipoCambio: r.tipo_cambio === null ? null : Number(r.tipo_cambio),
         automatico: r.automatico,
+        cotizacionArq: r.cotizacion_arq !== null,
         tratamiento:
             r.concepto !== 'DEVOLUCION'
                 ? 'NORMAL'

@@ -374,7 +374,9 @@ export function GastoFijoForm({ gastoFijo, onSuccess }: GastoFijoFormProps) {
                         )}
                     />
                     {watch('origenFondos') === 'ARQ' && moneda === 'USD' && (
-                        <p className="text-xs text-muted-foreground">Se descuenta del saldo en USDC.</p>
+                        <p className="text-xs text-muted-foreground">
+                            Usa los USDC que haya y, por lo que falte, descuenta pesos al dólar cripto venta (estimado).
+                        </p>
                     )}
                     {errors.origenFondos && <p className="text-sm text-red-600">{errors.origenFondos.message}</p>}
                 </div>

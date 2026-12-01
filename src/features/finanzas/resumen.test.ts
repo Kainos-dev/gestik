@@ -17,7 +17,7 @@ import {
 let n = 0;
 const mov = (concepto: Movimiento['concepto'], dia: string, monto: number, cambios: Partial<Movimiento> = {}): Movimiento => ({
     id: `m${++n}`, concepto, dia, monto, grupo: 'g', nombre: 'Nombre', color: null, moneda: 'ARS',
-    tipoCambio: 1, automatico: false, tratamiento: 'NORMAL', ...cambios,
+    tipoCambio: 1, cotizacionArq: false, automatico: false, tratamiento: 'NORMAL', ...cambios,
 });
 
 describe('períodos', () => {

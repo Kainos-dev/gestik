@@ -100,6 +100,19 @@ export async function getRepartosMensuales(): Promise<RepartoMensual[]> {
 //
 // El total de cada tarjeta y su historial salen de la MISMA lista de
 // movimientos (las funciones de abajo), así no pueden desincronizarse.
+//
+// En ARQ, un gasto en dólares que se cubrió convirtiendo pesos (arq_ars) baja
+// esos pesos y, sólo por la otra parte, USDC. Las partes nunca se superponen:
+// lo asegura la restricción gastos_conversion_arq.
+const PARTES_DE_UN_GASTO_DE_ARQ = `
+       CROSS JOIN LATERAL (
+         SELECT 'ARS' AS moneda, g.arq_ars AS monto WHERE g.arq_ars IS NOT NULL
+         UNION ALL
+         SELECT 'USDC', g.arq_usdc WHERE g.arq_usdc > 0
+         UNION ALL
+         SELECT CASE WHEN g.moneda = 'USD' THEN 'USDC' ELSE 'ARS' END, g.monto WHERE g.arq_ars IS NULL
+       ) parte`;
+
 function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string {
     const esArq = cuenta === 'ARQ';
     const pagosDeClientes =
@@ -148,12 +161,12 @@ function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string {
        SELECT g.id,
               CASE WHEN g.gasto_fijo_id IS NOT NULL THEN 'GASTO_FIJO' ELSE 'GASTO' END,
               g.fecha::date, COALESCE(gf.nombre, g.descripcion),
-              ${esArq ? "CASE WHEN g.moneda = 'USD' THEN 'USDC' ELSE 'ARS' END" : 'g.moneda::text'}, -g.monto,
+              ${esArq ? 'parte.moneda, -parte.monto' : 'g.moneda::text, -g.monto'},
               ${esArq ? '1' : `CASE WHEN g.moneda = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('g.fecha')} END`},
               2, g.created_at
        FROM gastos g
        JOIN inicio i ON g.fecha::date >= i.desde
-       LEFT JOIN gastos_fijos gf ON gf.id = g.gasto_fijo_id
+       LEFT JOIN gastos_fijos gf ON gf.id = g.gasto_fijo_id${esArq ? PARTES_DE_UN_GASTO_DE_ARQ : ''}
        WHERE g.origen_fondos = '${cuenta}'${pagosDeClientes}
        UNION ALL
        SELECT rd.id, 'REPOSICION_DEUDA', rd.fecha::date, d.descripcion || ' (' || it.nombre || ')',
@@ -237,8 +250,10 @@ async function getMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): Promise
               ) AS saldo
        FROM movimientos
      )
-     SELECT * FROM con_saldo
-     ORDER BY fecha DESC, orden DESC, created_at DESC, id DESC
+     SELECT cs.*, g.monto - g.arq_usdc AS usd_convertidos, g.arq_cotizacion, g.vencimiento_id IS NULL AS programado
+     FROM con_saldo cs
+     LEFT JOIN gastos g ON cs.tipo IN ('GASTO_FIJO', 'GASTO') AND cs.moneda_original = 'ARS' AND g.id = cs.id AND g.arq_ars IS NOT NULL
+     ORDER BY cs.fecha DESC, cs.orden DESC, cs.created_at DESC, cs.id DESC
      LIMIT $1`,
         [MAX_MOVIMIENTOS_SALDO]
     );

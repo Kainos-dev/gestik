@@ -8,11 +8,14 @@
 // en pesos por cada dólar que uno compra (y "compra", lo que te dan por cada
 // dólar que vendés): como nosotros compramos dólares entregando pesos, es venta.
 //
-// Solo estima gastos fijos en USD y cuánto se puede pagar en dólares con ARQ (balance-mensual/arq.ts). Los cobros de clientes, las
+// Estima los gastos fijos en USD, cuánto se puede pagar en dólares con ARQ y
+// cuántos pesos convierte en cada pago de un gasto fijo (balance-mensual/arq.ts). Los cobros de clientes, las
 // reposiciones de deuda y los movimientos reales de caja siguen con el dólar
 // blue venta (src/lib/cotizacion-dolar.ts) y no se tocan.
 import { cache } from 'react';
-import { pool } from '@/lib/db';
+import { pool, type Consultable } from '@/lib/db';
+import { cotizacionSirvePara } from '@/features/balance-mensual/arq';
+import { hoyEnArgentina } from '@/features/services/calendario';
 
 export const URL_DOLAR_CRIPTO = 'https://dolarapi.com/v1/dolares/cripto';
 const TIMEOUT_MS = 10_000;
@@ -85,6 +88,31 @@ async function leerUltima(): Promise<FilaCotizacionCripto | null> {
 
 /** La misma cotización para todo lo que se arma en una visita (menú y página). */
 export const getCotizacionCriptoDelRequest = cache(() => obtenerCotizacionCripto());
+
+/**
+ * La cotización con que se estima una conversión de ARQ hecha en "dia": la
+ * última publicada hasta ese día (en Argentina). Si se registra un día pasado
+ * y no hay una de esas fechas, la actual: queda guardado de cuándo es. null =
+ * ninguna sirve, no se inventa. Sólo lee la base (sirve dentro de una
+ * transacción): antes hay que llamar a obtenerCotizacionCripto.
+ */
+export async function leerCotizacionArqDelDia(
+    db: Consultable,
+    dia: string
+): Promise<{ venta: number; actualizadaAt: string } | null> {
+    const hoy = hoyEnArgentina();
+    const ultimaHasta = async (limite: string) => {
+        const { rows: [fila] } = await db.query(
+            `SELECT venta, actualizada_at FROM cotizaciones_dolar_cripto
+             WHERE actualizada_at < ($1::date + 1)::timestamp AT TIME ZONE 'America/Argentina/Buenos_Aires'
+             ORDER BY actualizada_at DESC LIMIT 1`,
+            [limite]
+        );
+        const cotizacion = fila && { venta: Number(fila.venta), actualizadaAt: fila.actualizada_at.toISOString() };
+        return cotizacionSirvePara(cotizacion ?? null, limite) ? cotizacion : null;
+    };
+    return (await ultimaHasta(dia)) ?? (dia < hoy ? await ultimaHasta(hoy) : null);
+}
 
 /** El último valor guardado, sin consultar la API (no demora la pantalla). */
 export async function getUltimaCotizacionCripto(ahora: Date = new Date()): Promise<CotizacionCripto | null> {

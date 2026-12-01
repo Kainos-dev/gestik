@@ -36,11 +36,15 @@ function MovimientosTabla({ movimientos }: { movimientos: MovimientoSaldo[] }) {
             </thead>
             <tbody>
                 {movimientos.map((m) => (
-                    <tr key={m.id} className="border-b last:border-0">
-                        <td className="py-2 whitespace-nowrap">{formatDate(m.fecha)}</td>
+                    <tr key={`${m.id}-${m.monedaSaldo}`} className="border-b last:border-0">
+                        <td className="py-2 pr-3 whitespace-nowrap">{formatDate(m.fecha)}</td>
                         <td className="py-2">
                             {m.nombre}
-                            <p className="text-xs text-muted-foreground">{TIPO_MOVIMIENTO_LABELS[m.tipo]}</p>
+                            <p className="text-xs text-muted-foreground">
+                                {TIPO_MOVIMIENTO_LABELS[m.tipo]}
+                                {m.conversionArq &&
+                                    ` · Conversión estimada${m.conversionArq.programado ? ', según la programación' : ''} (sin confirmar)`}
+                            </p>
                         </td>
                         <td
                             className={cn(
@@ -56,6 +60,12 @@ function MovimientosTabla({ movimientos }: { movimientos: MovimientoSaldo[] }) {
                                     {formatearSaldo(m.monto, m.monedaSaldo)}
                                 </>
                             )}
+                            {m.conversionArq && (
+                                <p className="text-xs font-normal text-muted-foreground">
+                                    {formatCurrency(m.conversionArq.usd, 'USD')} ×{' '}
+                                    {formatCurrency(m.conversionArq.cotizacion, 'ARS')}
+                                </p>
+                            )}
                             {/* Pagado en dólares: cuánto fue y con qué blue venta se pasó a pesos. */}
                             {m.monedaOriginal === 'USD' && (
                                 <p className="text-xs font-normal text-muted-foreground">
@@ -64,7 +74,7 @@ function MovimientosTabla({ movimientos }: { movimientos: MovimientoSaldo[] }) {
                                 </p>
                             )}
                         </td>
-                        <td className="py-2 text-right font-medium whitespace-nowrap">
+                        <td className="py-2 pl-3 text-right font-medium whitespace-nowrap">
                             {formatearSaldo(m.saldo, m.monedaSaldo)}
                         </td>
                     </tr>
@@ -99,7 +109,7 @@ function UltimosMovimientosCompactos({ movimientos }: { movimientos: MovimientoS
                 <p className="mb-1 text-xs font-medium text-muted-foreground">Últimos Movimientos</p>
                 <ul className="divide-y divide-border/60 text-sm">
                     {movimientos.slice(0, 8).map((m) => (
-                        <li key={m.id} className="flex items-center gap-3 py-1.5">
+                        <li key={`${m.id}-${m.monedaSaldo}`} className="flex items-center gap-3 py-1.5">
                             <span className="w-12 shrink-0 text-xs text-muted-foreground">
                                 {new Date(m.fecha).toLocaleDateString('es-AR', {
                                     day: '2-digit',

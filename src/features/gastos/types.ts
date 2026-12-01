@@ -149,6 +149,9 @@ export interface Gasto {
     // null sólo en gastos sueltos cargados antes de que existiera el campo
     // (no se descuentan de ninguna cuenta) — ver migración agregar-origen-fondos-a-gastos.
     origenFondos: OrigenFondos | null;
+    // Gasto en dólares de ARQ que se cubrió con pesos: cuánto salió de cada
+    // saldo y con qué cotización. Es una estimación, no una conversión confirmada.
+    conversionArq: { usdc: number; ars: number; cotizacion: number; cotizacionAt: Date; programado: boolean } | null;
     notas: string | null;
     createdAt: Date;
     updatedAt: Date;
@@ -164,6 +167,11 @@ export function mapGasto(row: {
     moneda: Gasto['moneda'];
     fecha: Gasto['fecha'];
     origen_fondos: Gasto['origenFondos'];
+    vencimiento_id: string | null;
+    arq_usdc: string | null;
+    arq_ars: string | null;
+    arq_cotizacion: string | null;
+    arq_cotizacion_at: Date | null;
     notas: Gasto['notas'];
     created_at: Gasto['createdAt'];
     updated_at: Gasto['updatedAt'];
@@ -178,6 +186,16 @@ export function mapGasto(row: {
         moneda: row.moneda,
         fecha: row.fecha,
         origenFondos: row.origen_fondos,
+        conversionArq:
+            row.arq_ars === null || row.arq_cotizacion_at === null
+                ? null
+                : {
+                      usdc: Number(row.arq_usdc),
+                      ars: Number(row.arq_ars),
+                      cotizacion: Number(row.arq_cotizacion),
+                      cotizacionAt: row.arq_cotizacion_at,
+                      programado: row.vencimiento_id === null,
+                  },
         notas: row.notas,
         createdAt: row.created_at,
         updatedAt: row.updated_at,

@@ -14,11 +14,12 @@ if (url) {
 vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 // Sin consultar la API: la cotización cripto la fija cada prueba.
 const cripto = vi.hoisted(() => ({ venta: 1500 }));
-vi.mock('@/lib/cotizacion-cripto', () => {
+vi.mock('@/lib/cotizacion-cripto', async (original) => {
     const cotizacion = async () => ({
         venta: cripto.venta, actualizadaAt: new Date().toISOString(), desactualizada: false,
     });
     return {
+        ...(await original<typeof import('@/lib/cotizacion-cripto')>()),
         obtenerCotizacionCripto: cotizacion,
         getCotizacionCriptoDelRequest: cotizacion,
         getUltimaCotizacionCripto: cotizacion,
@@ -31,7 +32,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
     const gastos = await import('@/features/gastos/actions');
     const { getGastosFijos, getGastoFijoById, getGastosAnulados, getGastos } = await import('@/features/gastos/queries');
     const { pagosPendientes } = await import('@/features/gastos/vencimientos');
-    const { getDisponibleEnCuenta, getCajaDeAhorro, getSaldoArq, getMovimientosPorDia } =
+    const { getDisponibleEnCuenta, getCajaDeAhorro, getSaldoArq, getMovimientosArq, getMovimientosPorDia } =
         await import('@/features/balance-mensual/queries');
     const { registrarMovimientoCuenta } = await import('@/features/balance-mensual/actions');
     const { getAvisos, leerAvisos, getAvisosResueltos } = await import('@/features/avisos/queries');
@@ -49,6 +50,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
     const fijos: string[] = [];
     const clientes: string[] = [];
     const movimientos: string[] = [];
+    const cotizaciones: string[] = [];
 
     beforeEach(() => {
         vi.useFakeTimers({ toFake: ['Date'] });
@@ -68,6 +70,8 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         }
         await pool.query('DELETE FROM clientes WHERE id = ANY($1)', [clientes]);
         await pool.query('DELETE FROM movimientos_cuenta WHERE id = ANY($1)', [movimientos]);
+        await pool.query('DELETE FROM cotizaciones_dolar_cripto WHERE actualizada_at = ANY($1::timestamptz[])', [cotizaciones]);
+        cotizaciones.length = 0;
         await pool.query('DELETE FROM avisos_eventos');
         await pool.query('DELETE FROM avisos');
         fijos.length = clientes.length = movimientos.length = 0;
@@ -213,8 +217,10 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         expect(await cuenta()).toBe(antes);
     });
 
-    it('en dólares descuenta USDC de ARQ, no los pesos, y conserva la moneda del vencimiento', async () => {
+    it('en dólares y sin USDC descuenta los pesos convertidos, y conserva la moneda del vencimiento', async () => {
         el('2027-03-20');
+        await publicar(1500, '2027-03-20T12:00:00Z');
+        await arqCon('2027-03-01', 100000, 0);
         const datos = base('2027-02-10', { moneda: 'USD', monto: '20', origenFondos: 'ARQ', fechaFin: '2027-03-31' });
         const id = await crear(datos);
         await cron();
@@ -224,7 +230,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         expect((await pagar(id, '2027-03-10', { monto: '20', origenFondos: 'CAJA_AHORRO' })).ok).toBe(false);
         expect(await pagar(id, '2027-03-10', { monto: '20', origenFondos: 'ARQ' })).toEqual({ ok: true });
         expect([await getSaldoArq(), await cuenta(), (await getCajaDeAhorro())!.total]).toEqual([
-            { ars: antes[0].ars, usdc: antes[0].usdc - 20 }, antes[1], antes[2],
+            { ars: 70000, usdc: 0 }, antes[1], antes[2],
         ]);
 
         // Corregir el gasto tampoco le cambia la moneda.
@@ -233,7 +239,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
             gastoFijoId: id, categoria: gasto.categoria, descripcion: gasto.descripcion, monto: 21, moneda: 'ARS',
             fecha: gasto.fecha, origenFondos: 'ARQ',
         })).toEqual({ ok: true });
-        expect((await getSaldoArq()).usdc).toBeCloseTo(antes[0].usdc - 21, 6);
+        expect(await getSaldoArq()).toEqual({ ars: 68500, usdc: 0 });
         expect(await gastos.editarGasto(gasto.id, {
             categoria: gasto.categoria, descripcion: gasto.descripcion, monto: 21, moneda: 'ARS',
             fecha: gasto.fecha, origenFondos: 'ARQ',
@@ -584,6 +590,230 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
             await pool.query('ALTER TABLE transferencias_rota RENAME TO transferencias_cuenta');
         }
         expect(await abiertos()).toEqual(antes);
+    });
+
+    // ─── Débitos en dólares de ARQ ──────────────────────────────────────────
+
+    // Deja ARQ con esos saldos en la fecha simulada, sin lo que hayan dejado otras pruebas.
+    async function arqCon(hoy: string, ars: number, usdc: number) {
+        await pool.query("DELETE FROM gastos WHERE origen_fondos = 'ARQ'");
+        await pool.query("UPDATE gastos_fijos SET proximo_vencimiento = '2040-01-01' WHERE origen_fondos = 'ARQ'");
+        const actual = await getSaldoArq();
+        for (const [moneda, diferencia] of [['ARS', ars - actual.ars], ['USDC', usdc - actual.usdc]] as const) {
+            if (diferencia === 0) continue;
+            const operacionId = randomUUID();
+            movimientos.push(operacionId);
+            await registrarMovimientoCuenta({
+                operacionId, tipo: diferencia > 0 ? 'INGRESO' : 'RETIRO', cuenta: 'ARQ', moneda,
+                monto: String(Math.abs(diferencia)).replace('.', ','), fecha: dia(hoy), descripcion: 'Prueba',
+            });
+        }
+        expect(await getSaldoArq()).toEqual({ ars, usdc });
+    }
+    async function publicar(venta: number, cuando: string) {
+        cotizaciones.push(cuando);
+        await pool.query(
+            `INSERT INTO cotizaciones_dolar_cripto (compra, venta, actualizada_at, obtenida_at) VALUES ($1, $1, $2, $2)`,
+            [venta, cuando]
+        );
+    }
+    const debito = (monto: string, cambios: object = {}) =>
+        base('2027-02-10', { moneda: 'USD', monto, origenFondos: 'ARQ', modalidadPago: 'AUTOMATICO', fechaFin: '2027-03-31', ...cambios });
+    const conversion = async (id: string) =>
+        (await pool.query(
+            `SELECT monto::float, moneda::text, arq_usdc::float AS usdc, arq_ars::float AS ars, arq_cotizacion::float AS cotizacion
+             FROM gastos WHERE gasto_fijo_id = $1 ORDER BY gastos.fecha`, [id]
+        )).rows;
+
+    it.each([
+        ['pesos y 0 USDC', 60000, 0, { usdc: 0, ars: 30000 }, { ars: 30000, usdc: 0 }],
+        ['USDC y 0 pesos', 0, 25, null, { ars: 0, usdc: 5 }],
+        ['pesos y USDC', 60000, 12.5, { usdc: 12.5, ars: 11250 }, { ars: 48750, usdc: 0 }],
+    ])('débito de US$ 20 con %s: baja cada saldo una sola vez', async (_, ars, usdc, esperado, final) => {
+        el('2027-03-10');
+        await publicar(1500, '2027-03-10T12:00:00Z');
+        await arqCon('2027-03-01', ars, usdc);
+        const otras = [await cuenta(), (await getCajaDeAhorro())!.total];
+        const manuales = async () => (await pool.query('SELECT count(*)::int AS n FROM movimientos_cuenta')).rows[0].n;
+        const antes = await manuales();
+        const id = await crear(debito('20'));
+        await Promise.all([cron(), cron(), cron()]);
+        await cron();
+
+        expect(await conversion(id)).toEqual([
+            { monto: 20, moneda: 'USD', usdc: null, ars: null, cotizacion: null, ...(esperado && { ...esperado, cotizacion: 1500 }) },
+        ]);
+        expect(await getSaldoArq()).toEqual(final);
+        expect([await cuenta(), (await getCajaDeAhorro())!.total]).toEqual(otras);
+        expect(await manuales()).toBe(antes); // no inventa compras de USDC
+        // El historial muestra las mismas partes y los días suman lo mismo que la tarjeta.
+        const filas = (await getMovimientosArq()).filter((m) => m.tipo === 'GASTO_FIJO');
+        expect(filas.reduce((t, m) => t + (m.monedaSaldo === 'ARS' ? m.monto! : 0), 0)).toBe(final.ars - ars);
+        expect(filas.reduce((t, m) => t + (m.monedaSaldo === 'USDC' ? m.monto! : 0), 0)).toBeCloseTo(final.usdc - usdc, 6);
+        expect(filas.find((m) => m.monedaSaldo === 'ARS')?.conversionArq ?? null)
+            .toEqual(esperado && { usd: 20 - esperado.usdc, cotizacion: 1500, programado: true });
+        const dias = (await getMovimientosPorDia('ARQ'))!;
+        expect(dias.filter((d) => d.moneda === 'ARS').reduce((t, d) => t + d.total!, 0)).toBeCloseTo(final.ars, 2);
+    });
+
+    it('débitos simultáneos no usan dos veces los mismos USDC', async () => {
+        el('2027-03-10');
+        await publicar(1500, '2027-03-10T12:00:00Z');
+        await arqCon('2027-03-01', 90000, 25);
+        const ids = [await crear(debito('20')), await crear(debito('14'))];
+        await Promise.all([cron(), cron(), cron(), cron()]);
+        const partes = (await Promise.all(ids.map(conversion))).flat();
+        expect(partes).toHaveLength(2);
+        // 25 USDC en total; los otros 9 dólares, de los pesos, en cualquier orden.
+        expect(partes.reduce((t, p) => t + (p.ars ?? 0), 0)).toBe(13500);
+        expect(await getSaldoArq()).toEqual({ ars: 76500, usdc: 0 });
+    });
+
+    it('manual y automático a la vez tampoco, y el manual no figura como programado', async () => {
+        el('2027-03-10');
+        await publicar(1500, '2027-03-10T12:00:00Z');
+        await arqCon('2027-03-01', 90000, 25);
+        const manual = await crear(debito('20', { modalidadPago: 'MANUAL' }));
+        await crear(debito('14'));
+        const pago = () => pagar(manual, '2027-03-10', { monto: '20', origenFondos: 'ARQ' });
+        const [a, b] = await Promise.all([pago(), pago(), cron(), cron()]);
+        expect([a, b].filter((r) => r.ok)).toHaveLength(1);
+        expect(await getSaldoArq()).toEqual({ ars: 76500, usdc: 0 });
+        for (const g of (await getGastos()).filter((x) => x.gastoFijoId === manual && x.conversionArq)) {
+            expect(g.conversionArq!.programado).toBe(false);
+        }
+    });
+
+    it('cada débito conserva su cotización aunque el dólar cambie, y nunca usa el blue', async () => {
+        el('2027-03-10');
+        await publicar(1500, '2027-03-10T12:00:00Z');
+        await arqCon('2027-03-01', 100000, 0);
+        const id = await crear(debito('20', { fechaFin: '2027-04-30' }));
+        await cron();
+        expect(await getSaldoArq()).toEqual({ ars: 70000, usdc: 0 });
+
+        el('2027-04-10');
+        await publicar(2000, '2027-04-10T12:00:00Z');
+        expect(await getSaldoArq()).toEqual({ ars: 70000, usdc: 0 }); // el primero no se recalcula
+        await cron();
+        expect((await conversion(id)).map((c) => [c.cotizacion, c.ars])).toEqual([[1500, 30000], [2000, 40000]]);
+        expect(await getSaldoArq()).toEqual({ ars: 30000, usdc: 0 });
+
+        // Gestión General cuenta el gasto una vez, por los mismos pesos que bajaron.
+        const d = await getDatosGestion();
+        expect(d.movimientos.filter((m) => m.concepto === 'GASTO' && m.moneda === 'USD' && m.cotizacionArq)
+            .map((m) => m.monto * m.tipoCambio!)).toEqual([30000, 40000]);
+    });
+
+    it('un débito atrasado usa la cotización de su día si existe', async () => {
+        el('2027-03-20');
+        await publicar(1500, '2027-03-10T12:00:00Z');
+        await publicar(9999, '2027-03-11T03:00:00Z'); // 00:00 del 11 en Argentina
+        await arqCon('2027-03-01', 100000, 0);
+        const id = await crear(debito('20'));
+        await cron();
+        expect((await conversion(id))[0]).toMatchObject({ cotizacion: 1500 });
+    });
+
+    it('sin una cotización vigente no registra ni descuenta, avisa, y lo reintenta', async () => {
+        el('2027-03-10');
+        await arqCon('2027-03-01', 100000, 0);
+        const id = await crear(debito('20'));
+        const manual = await crear(debito('5', { modalidadPago: 'MANUAL' }));
+        const fallo = await cron();
+        expect(fallo.errores).toMatchObject([{ gastoFijoId: id, error: expect.stringContaining('cotización cripto') }]);
+        expect(await conversion(id)).toEqual([]);
+        expect((await fijo(id)).proximoVencimiento).toEqual(dia('2027-03-10'));
+        expect(await pagar(manual, '2027-03-10', { monto: '5', origenFondos: 'ARQ' }))
+            .toMatchObject({ ok: false, error: expect.stringContaining('cotización cripto') });
+        expect(await estados(manual)).toEqual(['2027-03-10 PENDIENTE']);
+        expect(await getSaldoArq()).toEqual({ ars: 100000, usdc: 0 });
+
+        await publicar(1500, '2027-03-10T14:00:00Z');
+        expect((await cron()).errores).toEqual([]);
+        expect(await pagar(manual, '2027-03-10', { monto: '5', origenFondos: 'ARQ' })).toEqual({ ok: true });
+        expect(await getSaldoArq()).toEqual({ ars: 62500, usdc: 0 });
+    });
+
+    it('si no alcanza, lo registra y Avisos lo sigue mostrando hasta cargar pesos o USDC', async () => {
+        el('2027-03-10');
+        await publicar(1500, '2027-03-10T12:00:00Z');
+        await arqCon('2027-03-01', 15000, 4);
+        await crear(debito('20'));
+        const aviso = async () => (await getAvisos()).pendientes.find((a) => a.clave === 'saldo:ARQ');
+        expect(await aviso()).toMatchObject({ situacion: { saldo: 14, faltante7: 6, negativo: false } });
+        await cron();
+        expect(await getSaldoArq()).toEqual({ ars: -9000, usdc: 0 });
+        expect(await aviso()).toMatchObject({ nivel: 'URGENTE', situacion: { saldo: -6, faltante7: 6, negativo: true } });
+        const operacionId = randomUUID();
+        movimientos.push(operacionId);
+        await registrarMovimientoCuenta({
+            operacionId, tipo: 'INGRESO', cuenta: 'ARQ', moneda: 'ARS', monto: '9000', fecha: dia('2027-03-10'), descripcion: 'Prueba',
+        });
+        expect(await aviso()).toBeUndefined();
+    });
+
+    it('editar, anular y restaurar conservan la cotización y mueven cada saldo una vez', async () => {
+        el('2027-03-10');
+        await publicar(1500, '2027-03-10T12:00:00Z');
+        await arqCon('2027-03-01', 100000, 8);
+        const id = await crear(debito('20'));
+        await cron();
+        const [{ id: gastoId }] = await gastosDe(id);
+        const inicial = { ars: 82000, usdc: 0 };
+        expect(await getSaldoArq()).toEqual(inicial);
+        await publicar(3000, '2027-03-10T13:00:00Z');
+
+        await gastos.anularGasto(gastoId, 'No se debitó');
+        expect(await getSaldoArq()).toEqual({ ars: 100000, usdc: 8 });
+        await cron();
+        expect(await gastosDe(id)).toEqual([]); // uno automático anulado no se repite
+        const anulado = (await getGastosAnulados()).find((g) => g.id === gastoId)!;
+        expect(anulado.conversionArq).toMatchObject({ usdc: 8, ars: 18000, cotizacion: 1500, programado: true });
+        const restauraciones = await Promise.all([1, 2].map(() => gastos.restaurarGasto(anulado.registroAnuladoId)));
+        expect(restauraciones.filter((r) => r.ok)).toHaveLength(1);
+        expect(await getSaldoArq()).toEqual(inicial);
+
+        const editar = (monto: number, origenFondos: 'ARQ' | 'CUENTA' = 'ARQ') =>
+            gastos.editarGasto(gastoId, {
+                gastoFijoId: id, categoria: 'OFICINA', descripcion: 'Prueba', monto, moneda: 'USD', fecha: dia('2027-03-10'), origenFondos,
+            });
+        expect(await editar(22)).toEqual({ ok: true }); // los 2 de más, de los pesos, a 1.500
+        expect(await getSaldoArq()).toEqual({ ars: 79000, usdc: 0 });
+        expect(await editar(6)).toEqual({ ok: true }); // ahora alcanza con los USDC
+        expect(await getSaldoArq()).toEqual({ ars: 100000, usdc: 2 });
+        expect(await conversion(id)).toMatchObject([{ monto: 6, ars: null, cotizacion: null }]);
+    });
+
+    it('pasar un gasto convertido a otra cuenta le saca la conversión', async () => {
+        el('2027-03-10');
+        await publicar(1500, '2027-03-10T12:00:00Z');
+        await arqCon('2027-03-01', 100000, 0);
+        const id = await crear(debito('20'));
+        await cron();
+        const [{ id: gastoId }] = await gastosDe(id);
+        const antes = await cuenta();
+        expect(await gastos.editarGasto(gastoId, {
+            gastoFijoId: id, categoria: 'OFICINA', descripcion: 'Prueba', monto: 20, moneda: 'USD', fecha: dia('2027-03-10'), origenFondos: 'CUENTA',
+        })).toEqual({ ok: true });
+        expect(await getSaldoArq()).toEqual({ ars: 100000, usdc: 0 });
+        expect(await cuenta()).toBeLessThan(antes);
+        expect(await conversion(id)).toMatchObject([{ usdc: null, ars: null, cotizacion: null }]);
+    });
+
+    it('la base rechaza descontar pesos y USDC por el mismo importe', async () => {
+        el('2027-03-10');
+        await publicar(1500, '2027-03-10T12:00:00Z');
+        await arqCon('2027-03-01', 100000, 0);
+        const id = await crear(debito('20'));
+        await cron();
+        for (const cambio of [
+            'arq_usdc = 20', 'arq_ars = 30001', 'arq_usdc = 5', 'arq_ars = NULL', 'arq_cotizacion_at = NULL',
+            "origen_fondos = 'CUENTA'", 'origen_fondos = NULL', "moneda = 'ARS'", 'monto = 21',
+        ]) {
+            await expect(pool.query(`UPDATE gastos SET ${cambio} WHERE gasto_fijo_id = $1`, [id]), cambio)
+                .rejects.toMatchObject({ code: '23514' });
+        }
     });
 
     // ─── Gestión General ────────────────────────────────────────────────────

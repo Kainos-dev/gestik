@@ -205,7 +205,8 @@ export function GestionDashboard({ datos }: { datos: DatosGestion }) {
                 <div>
                     <h1 className="text-2xl font-semibold">Gestión General</h1>
                     <p className="text-xs text-muted-foreground">
-                        En pesos. Cada movimiento en dólares se convierte con el blue venta de su día.
+                        En pesos. Los dólares se convierten con el blue venta de su día; los que ARQ pagó con pesos,
+                        con su cripto venta.
                     </p>
                 </div>
                 <div className="flex w-full flex-wrap gap-2 sm:w-auto">
@@ -503,7 +504,7 @@ export function GestionDashboard({ datos }: { datos: DatosGestion }) {
                                     {formatDate(m.dia)} · {m.nombre}: {formatCurrency(m.monto, 'USD')}{' '}
                                     {m.tipoCambio === null
                                         ? 'sin cotización (no está en el total)'
-                                        : `a ${cotizacion(m.tipoCambio)} = ${ars(m.monto * m.tipoCambio)}`}
+                                        : `a ${cotizacion(m.tipoCambio)} (${m.cotizacionArq ? 'cripto venta de ARQ, estimada' : 'blue venta'}) = ${ars(m.monto * m.tipoCambio)}`}
                                 </li>
                             ))}
                         </ul>

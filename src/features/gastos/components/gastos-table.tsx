@@ -9,8 +9,26 @@ import { BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { DataTable } from '@/components/shared/data-table';
 import { EditarGastoDialog } from './edit-gasto-dialog';
 import { CATEGORIA_GASTO_LABELS, ORIGEN_FONDOS_LABELS } from '@/lib/constants';
+import { formatCurrency } from '@/lib/moneda';
 import { formatDate } from '@/lib/utils';
 import { MontoConMoneda } from '@/components/shared/monto-con-moneda';
+
+// De qué saldos de ARQ salió un gasto en dólares. Nunca se presenta como
+// confirmado: Gestik no ve los movimientos de ARQ.
+function DetalleConversion({ gasto }: { gasto: Gasto }) {
+    const c = gasto.conversionArq;
+    if (!c) return null;
+    return (
+        <p
+            className="max-w-56 text-xs whitespace-normal text-muted-foreground"
+            title={`Dólar cripto venta publicado el ${new Date(c.cotizacionAt).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' })}`}
+        >
+            {c.usdc > 0 && `${c.usdc.toLocaleString('es-AR', { maximumFractionDigits: 6 })} USDC + `}
+            {formatCurrency(c.ars, 'ARS')} a {formatCurrency(c.cotizacion, 'ARS')}. Conversión estimada
+            {c.programado && ', según la programación'} (sin confirmar)
+        </p>
+    );
+}
 
 function columnasGasto<T extends Gasto>(): ColumnDef<T>[] {
     return [
@@ -24,7 +42,12 @@ function columnasGasto<T extends Gasto>(): ColumnDef<T>[] {
         {
             accessorKey: 'monto',
             header: 'Monto',
-            cell: ({ row }) => <MontoConMoneda monto={row.original.monto} moneda={row.original.moneda} />,
+            cell: ({ row }) => (
+                <>
+                    <MontoConMoneda monto={row.original.monto} moneda={row.original.moneda} />
+                    <DetalleConversion gasto={row.original} />
+                </>
+            ),
         },
         {
             accessorKey: 'origenFondos',

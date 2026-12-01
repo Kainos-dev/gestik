@@ -95,12 +95,15 @@ export interface MovimientoSaldo {
     tipoCambio: number | null;
     monto: number | null;
     saldo: number;
+    // Pesos que ARQ habría convertido para pagar un gasto fijo en dólares.
+    conversionArq: { usd: number; cotizacion: number; programado: boolean } | null;
 }
 
 export function mapMovimientoSaldo(row: {
     id: string; tipo: TipoMovimientoSaldo; fecha: Date; nombre: string | null;
     moneda_original: MovimientoSaldo['monedaOriginal']; moneda_saldo: MovimientoSaldo['monedaSaldo'];
     monto_original: string; tipo_cambio: string | null; monto: string | null; saldo: string | null;
+    usd_convertidos: string | null; arq_cotizacion: string | null; programado: boolean | null;
 }): MovimientoSaldo {
     return {
         id: row.id,
@@ -113,5 +116,13 @@ export function mapMovimientoSaldo(row: {
         tipoCambio: row.tipo_cambio !== null ? Number(row.tipo_cambio) : null,
         monto: row.monto !== null ? Number(row.monto) : null,
         saldo: Number(row.saldo),
+        conversionArq:
+            row.arq_cotizacion === null
+                ? null
+                : {
+                      usd: Number(row.usd_convertidos),
+                      cotizacion: Number(row.arq_cotizacion),
+                      programado: row.programado === true,
+                  },
     };
 }

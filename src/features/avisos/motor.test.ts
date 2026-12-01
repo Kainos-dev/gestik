@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { capacidadArqUsd, pesosLibresArq, redondearCapacidad } from '@/features/balance-mensual/arq';
+import {
+    capacidadArqUsd,
+    pesosLibresArq,
+    redondearCapacidad,
+    repartirPagoArq,
+    usdcDisponibles,
+} from '@/features/balance-mensual/arq';
 import type { DiaDeCuenta } from '@/features/balance-mensual/queries';
 import type { Cargo } from '@/features/cargos/types';
 import type { GastoFijo } from '@/features/gastos/types';
@@ -296,6 +302,37 @@ describe('capacidad de ARQ (Balance Mensual y Avisos)', () => {
         expect(pesosLibresArq({ ars: 30000, usdc: 100 }, null)).toBe(30000);
         expect(pesosLibresArq({ ars: 30000, usdc: -20 }, 1500)).toBe(0);
         expect(pesosLibresArq({ ars: 30000, usdc: -20 }, null)).toBeNull();
+    });
+});
+
+describe('reparto de un pago de ARQ', () => {
+    it.each([
+        ['sólo pesos', 20, 0, 1745.13, { usdc: 0, ars: 34902.6 }],
+        ['sólo USDC', 20, 20, 1745.13, null],
+        ['USDC de sobra', 20, 500, 1745.13, null],
+        ['las dos cosas', 23.5, 3.5, 1500, { usdc: 3.5, ars: 30000 }],
+        ['USDC con 6 decimales', 10, 0.123456, 1500, { usdc: 0.123456, ars: 14814.82 }],
+        ['USDC en negativo: no se usan', 20, -5, 1500, { usdc: 0, ars: 30000 }],
+        ['medio centavo, como Postgres', 1, 0, 1.005, { usdc: 0, ars: 1.01 }],
+    ])('%s', (_, monto, usdc, venta, esperado) => {
+        expect(repartirPagoArq(monto, usdc, venta)).toEqual(esperado);
+    });
+
+    it('registrar el pago no cambia la capacidad total más que en su importe', () => {
+        for (const saldo of [{ ars: 90000, usdc: 0 }, { ars: 90000, usdc: 7.25 }]) {
+            const reparto = repartirPagoArq(20, saldo.usdc, 1500)!;
+            const despues = { ars: saldo.ars - reparto.ars, usdc: saldo.usdc - reparto.usdc };
+            expect(capacidadArqUsd(despues, 1500)).toBeCloseTo(capacidadArqUsd(saldo, 1500)! - 20, 6);
+        }
+    });
+
+    it('al registrar tarde no usa USDC que ya se gastaron después', () => {
+        const dias = [
+            mov('USDC', '2027-03-01', 30), mov('ARS', '2027-03-01', 999), mov('USDC', '2027-03-08', -25), mov('USDC', '2027-03-09', 40),
+        ];
+        expect(['2027-02-28', '2027-03-05', '2027-03-08', '2027-03-09'].map((d) => usdcDisponibles(dias, d)))
+            .toEqual([0, 5, 5, 45]);
+        expect(usdcDisponibles([], '2027-03-05')).toBe(0);
     });
 });
 

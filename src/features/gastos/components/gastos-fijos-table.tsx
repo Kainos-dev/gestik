@@ -115,10 +115,8 @@ function ResumenCuotas({ gastoFijo: g }: { gastoFijo: GastoFijo }) {
     );
 }
 
-// Cuenta configurada; en ARQ los gastos en dólares salen del saldo en USDC.
 function cuentaDePago(gastoFijo: GastoFijo): string {
-    const cuenta = ORIGEN_FONDOS_LABELS[gastoFijo.origenFondos];
-    return gastoFijo.origenFondos === 'ARQ' && gastoFijo.moneda === 'USD' ? `${cuenta} · USDC` : cuenta;
+    return ORIGEN_FONDOS_LABELS[gastoFijo.origenFondos];
 }
 
 // Los vencimientos manuales sin pagar, aunque el gasto fijo ya no esté activo.

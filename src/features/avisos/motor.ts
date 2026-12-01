@@ -2,7 +2,13 @@
 // siempre a partir de las obligaciones reales: no hay nada guardado que se
 // pueda desactualizar. Lo usan el contador, la pantalla, la sincronización del
 // historial y, más adelante, una mensajería.
-import { capacidadArqUsd, pesosLibresArq, redondearCapacidad, type SaldoArq } from '@/features/balance-mensual/arq';
+import {
+    capacidadArqUsd,
+    cotizacionSirvePara,
+    pesosLibresArq,
+    redondearCapacidad,
+    type SaldoArq,
+} from '@/features/balance-mensual/arq';
 import type { DiaDeCuenta } from '@/features/balance-mensual/queries';
 import { calcularEstadoCargo, nombreServicio, totalPendientePorServicio } from '@/features/cargos/services';
 import type { Cargo } from '@/features/cargos/types';
@@ -18,8 +24,6 @@ export const DIAS_AVISO_SALDO = 7;
 export const DIAS_URGENTE_SALDO = 2;
 export const DIAS_DETALLE_SALDO = 30;
 export const DIAS_PROXIMOS_PAGOS = 7;
-// Con una cotización cripto más vieja que esto no se afirma que ARQ alcanza.
-export const DIAS_COTIZACION_VALIDA = 3;
 
 export type MovimientosPorCuenta = Record<OrigenFondos, DiaDeCuenta[] | null>;
 
@@ -184,12 +188,6 @@ export function proyectarSaldo<D extends SaldoArq & { fecha: string }>(
     };
 }
 
-/** La cotización cripto, si todavía sirve para afirmar que ARQ alcanza. */
-function cotizacionVigente(cripto: CotizacionCripto | null, hoy: string): CotizacionCripto | null {
-    if (!cripto || !(cripto.venta > 0)) return null;
-    return cripto.actualizadaAt.slice(0, 10) >= sumarDias(hoy, -DIAS_COTIZACION_VALIDA) ? cripto : null;
-}
-
 /**
  * Un aviso por cada cuenta que no alcanza para todos sus débitos automáticos
  * juntos: desde 7 días antes, urgente desde 2 días antes o si un débito ya la
@@ -208,7 +206,7 @@ export function avisosDeSaldos(
 ): AvisoSaldo[] {
     const limite = sumarDias(hoy, DIAS_AVISO_SALDO);
     const hasta = sumarDias(hoy, DIAS_DETALLE_SALDO);
-    const cotizacion = cotizacionVigente(cripto, hoy);
+    const cotizacion = cotizacionSirvePara(cripto, hoy) ? cripto : null;
 
     return (['CUENTA', 'CAJA_AHORRO', 'ARQ'] as const).flatMap((cuenta): AvisoSaldo[] => {
         const esArq = cuenta === 'ARQ';

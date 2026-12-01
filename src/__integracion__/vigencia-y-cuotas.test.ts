@@ -357,7 +357,15 @@ describe.skipIf(!url)('Desactivaciones y cuotas en PostgreSQL local', async () =
         });
         expect((await getGastosFijos()).some((g) => g.nombre === datos.nombre)).toBe(false);
 
+        // Con USDC suficientes (los demás gastos de ARQ del clon también los usan)
+        // no hace falta convertir pesos.
+        expect(await registrarMovimientoCuenta({
+            operacionId: randomUUID(), tipo: 'INGRESO', cuenta: 'ARQ', moneda: 'USDC', monto: '50000', fecha: dia('2026-12-01'),
+        })).toEqual({ ok: true });
+        el('2027-05-01');
+        await cron();
         const inicial = await getSaldoArq();
+        el('2027-03-31');
         const id = await crearGasto({ ...datos, monto: '100,03' }, true);
         el('2027-05-01');
         await cron();

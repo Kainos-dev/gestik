@@ -27,6 +27,7 @@ export interface Movimiento {
     // Pesos por dólar (blue venta) del día del movimiento; 1 si es en pesos.
     // null = no hay cotización: queda sin convertir, no se inventa.
     tipoCambio: number | null;
+    cotizacionArq: boolean; // tipoCambio es el cripto venta con que ARQ habría convertido los pesos, no el blue
     automatico: boolean; // gasto fijo registrado por el sistema, sin confirmación del proveedor
     // Sólo en las devoluciones (ver REPOSICIONES_DE_CONVERSION y REPOSICIONES_A_REVISAR).
     tratamiento: 'NORMAL' | 'CONVERSION' | 'A_REVISAR';
