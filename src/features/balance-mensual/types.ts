@@ -75,6 +75,7 @@ export interface MesPendienteDeReparto {
 // "tipoCambio" con qué blue venta se pasó a pesos; "monto" es null si no
 // había cotización guardada para ese día.
 export type TipoMovimientoSaldo =
+    | 'AJUSTE_SALDO'
     | 'SALDO_INICIAL'
     | 'INGRESO'
     | 'RETIRO'

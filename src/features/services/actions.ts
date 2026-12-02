@@ -3,6 +3,7 @@
 
 import type { PoolClient } from "pg";
 import { pool } from "@/lib/db";
+import { archivarRetiroCargos } from "@/features/cargos/db";
 import { revalidatePath } from "next/cache";
 import { refrescarAvisos } from "@/features/avisos/refrescar";
 import { ServicioSchema, ServicioInput } from "./schema";
@@ -56,7 +57,7 @@ async function bloquearServicio(client: PoolClient, id: string) {
   if (!servicio) return null;
 
   const { rows: cargos } = await client.query(
-    `SELECT MAX(vencimiento) AS ultimo FROM cargos WHERE servicio_id = $1`,
+    `SELECT MAX(vencimiento) AS ultimo FROM cargos WHERE retirado_at IS NULL AND servicio_id = $1`,
     [id],
   );
   const calendario: CalendarioServicio = {
@@ -135,7 +136,7 @@ export async function editarServicio(
       const { rows } = await client.query(
         `SELECT id, to_char(vencimiento AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS vencimiento, monto, moneda
          FROM cargos
-         WHERE servicio_id = $1 AND (vencimiento AT TIME ZONE 'UTC')::date > $2::date
+         WHERE retirado_at IS NULL AND servicio_id = $1 AND (vencimiento AT TIME ZONE 'UTC')::date > $2::date
          ORDER BY vencimiento`,
         [id, parsed.fechaFin],
       );
@@ -208,7 +209,7 @@ export async function editarServicio(
                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
              ) AS acumulado_hasta_este
            FROM cargos c
-           WHERE c.servicio_id = $1
+           WHERE c.retirado_at IS NULL AND c.servicio_id = $1
          )
          UPDATE cargos
          SET monto = $2, moneda = $3, updated_at = now()
@@ -233,7 +234,7 @@ export async function editarServicio(
                ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
              ) AS acumulado_hasta_este
            FROM cargos c
-           WHERE c.servicio_id = $1
+           WHERE c.retirado_at IS NULL AND c.servicio_id = $1
          )
          SELECT COUNT(*)::int AS cantidad
          FROM acumulado a, pagado p
@@ -254,35 +255,85 @@ export async function editarServicio(
 /**
  * Desactiva el servicio desde "desde" (inclusive, nunca posterior a hoy). Los
  * cobros de ese día en adelante no se generan ni se proyectan; los anteriores
- * sí, aunque el cron todavía no los haya generado. No toca ningún cargo: si ya
- * hay alguno desde esa fecha, sólo se guarda con confirmación.
+ * sí, aunque el cron todavía no los haya generado. Los cargos notificados
+ * requieren confirmación para conservarlos o retirarlos.
  */
 export async function desactivarServicio(
   id: string,
   desde: string,
   conservarCargosPosteriores = false,
+  retiro?: { motivo: string; cargos: { id: string; monto: number; moneda: string; fecha: string }[] },
 ): Promise<ResultadoServicio> {
+  const motivo = typeof retiro?.motivo === 'string' ? retiro.motivo.trim() : undefined;
+  if (retiro && (!motivo || motivo.length < 3 || motivo.length > 500 || !Array.isArray(retiro.cargos))) {
+    return { ok: false, error: "Escribí un motivo de entre 3 y 500 caracteres" };
+  }
+
   const resultado = await enTransaccion(async (client): Promise<ResultadoServicio> => {
+    if (retiro) {
+      await client.query("SET LOCAL lock_timeout = '5s'");
+      await client.query("LOCK TABLE pagos IN SHARE MODE");
+    }
     const bloqueado = await bloquearServicio(client, id);
     if (!bloqueado) return { ok: false, error: "El servicio ya no existe" };
     const hoy = hoyEnArgentina();
     const error = errorAlDesactivar(vigenciaDe(bloqueado, hoy), desde, hoy);
     if (error) return { ok: false, error };
 
-    if (!conservarCargosPosteriores) {
+    if (!conservarCargosPosteriores || retiro) {
       const { rows } = await client.query(
-        `SELECT id, to_char(vencimiento AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS vencimiento, monto, moneda
-         FROM cargos
-         WHERE servicio_id = $1 AND (vencimiento AT TIME ZONE 'UTC')::date >= $2::date
-         ORDER BY cargos.vencimiento`,
+        `WITH activos AS (
+           SELECT c.*, SUM(c.monto) OVER (
+             ORDER BY c.periodo, c.created_at, c.id
+             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+           ) - c.monto AS anterior
+           FROM cargos c WHERE c.servicio_id = $1 AND c.retirado_at IS NULL
+         ), cobros AS (
+           SELECT COALESCE(SUM(monto), 0) AS total FROM pagos WHERE servicio_id = $1
+         )
+         SELECT a.id, to_char(a.vencimiento AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS vencimiento,
+                a.monto::float8, a.moneda,
+                CASE
+                  WHEN (a.periodo AT TIME ZONE 'UTC')::date < $2::date
+                    THEN 'El período empezó antes de la desactivación'
+                  WHEN cobros.total > a.anterior THEN 'Tiene cobros aplicados'
+                  WHEN EXISTS (
+                    SELECT 1 FROM pagos p WHERE p.cliente_id = a.cliente_id
+                      AND p.moneda = a.moneda AND p.servicio_id IS NULL
+                  ) THEN 'El cliente tiene cobros sin servicio asignado'
+                END AS "impedimentoRetiro"
+         FROM activos a CROSS JOIN cobros
+         WHERE (a.vencimiento AT TIME ZONE 'UTC')::date >= $2::date
+            OR (a.periodo AT TIME ZONE 'UTC')::date >= $2::date
+         ORDER BY a.vencimiento, a.id`,
         [id, desde],
       );
-      if (rows.length > 0) {
+      const coinciden = retiro && rows.length === retiro.cargos.length && rows.every((fila, i) => {
+        const revisado = retiro.cargos[i];
+        return fila.id === revisado?.id && fila.monto === revisado.monto &&
+          fila.moneda === revisado.moneda && fila.vencimiento === revisado.fecha;
+      });
+      if (rows.length > 0 && (!coinciden || rows.some((fila) => fila.impedimentoRetiro))) {
         return {
           ok: false,
-          error: "Hay cargos ya generados desde la fecha de desactivación",
-          cargosPosteriores: rows.map((r) => ({ ...r, monto: Number(r.monto) })),
+          error: "Revisá los cargos desde la fecha de desactivación",
+          cargosPosteriores: rows,
         };
+      }
+      if (retiro && !coinciden) return { ok: false, error: "Los cargos cambiaron. Volvé a revisar la fecha." };
+      if (retiro && rows.length > 0) {
+        const ids = rows.map((fila) => fila.id);
+        await archivarRetiroCargos(client, ids, retiro.motivo.trim(), desde);
+        await client.query(
+          `UPDATE cargos SET retirado_at = now() WHERE id = ANY($1::text[])`,
+          [ids],
+        );
+        await client.query(
+          `UPDATE servicios SET proximo_vencimiento = LEAST(proximo_vencimiento, $2::date::timestamp AT TIME ZONE 'UTC'),
+                                updated_at = now()
+           WHERE id = $1 AND frecuencia <> 'UNICO'`,
+          [id, rows[0].vencimiento],
+        );
       }
     }
 

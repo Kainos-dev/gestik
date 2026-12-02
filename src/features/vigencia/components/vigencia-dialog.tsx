@@ -8,6 +8,7 @@ import { hoyEnArgentina } from '@/features/services/calendario';
 import { DatePicker } from '@/components/shared/date-picker';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { formatCurrency, type Moneda } from '@/lib/moneda';
 import { dateToSqlDateString, formatDate } from '@/lib/utils';
@@ -27,6 +28,7 @@ export interface RegistroPosterior {
     fecha: string; // "YYYY-MM-DD"
     monto: number;
     moneda: Moneda;
+    impedimentoRetiro?: string;
     pendiente?: true; // vencimiento de un gasto manual, sin pagar
 }
 
@@ -41,6 +43,7 @@ export interface DatosVigencia extends Vigencia {
     // Próximas fechas ("YYYY-MM-DD") con esos períodos, hasta la finalización.
     proximas: (periodos: PeriodoDesactivado[]) => string[];
     desactivar: (desde: string, conservar: boolean) => Promise<ResultadoVigencia>;
+    desactivarYQuitar?: (desde: string, motivo: string, cargos: RegistroPosterior[]) => Promise<ResultadoVigencia>;
     reactivar: (fecha: string) => Promise<ResultadoVigencia>;
 }
 
@@ -81,7 +84,8 @@ function Contenido({ datos, reactiva, onListo }: { datos: DatosVigencia; reactiv
     const [fecha, setFecha] = useState(hoy);
     const [posteriores, setPosteriores] = useState<RegistroPosterior[] | null>(null);
 
-    const { registros, periodos } = datos;
+    const [motivo, setMotivo] = useState('');
+    const { registros, periodos, desactivarYQuitar } = datos;
     const enCurso = periodoEnCurso(periodos, hoy);
     const error = reactiva ? errorAlReactivar(datos, fecha, hoy) : errorAlDesactivar(datos, fecha, hoy);
     const desde = reactiva ? reactivableDesde(datos, hoy) : desactivableDesde(periodos);
@@ -90,12 +94,14 @@ function Contenido({ datos, reactiva, onListo }: { datos: DatosVigencia; reactiv
     const aGenerar = proximas.filter((dia) => dia <= hoy);
     const anteriores = periodos.filter((p) => p !== enCurso && p.desde !== p.hasta);
 
-    function guardar() {
+    function guardar(quitar = false) {
         startTransition(async () => {
             try {
                 const resultado = reactiva
                     ? await datos.reactivar(fecha)
-                    : await datos.desactivar(fecha, posteriores !== null);
+                    : quitar && posteriores && desactivarYQuitar
+                      ? await desactivarYQuitar(fecha, motivo, posteriores)
+                      : await datos.desactivar(fecha, posteriores !== null);
                 if (!resultado.ok) {
                     if (resultado.posteriores) setPosteriores(resultado.posteriores);
                     else toast.error(resultado.error, { duration: 10000 });
@@ -155,16 +161,21 @@ function Contenido({ datos, reactiva, onListo }: { datos: DatosVigencia; reactiv
 
             {posteriores && (
                 <div role="alert" className="space-y-2 rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">
-                    <p className="font-medium">Ya hay {registros} desde esa fecha:</p>
+                    <p className="font-medium">Hay {posteriores.length} {registros} desde esa fecha.</p>
                     <ul className="list-disc pl-5">
                         {posteriores.map((r) => (
                             <li key={r.id}>
                                 {formatDate(r.fecha)}: {formatCurrency(r.monto, r.moneda)}
                                 {r.pendiente && ' (sin pagar)'}
+                                {r.impedimentoRetiro && ` · ${r.impedimentoRetiro}`}
                             </li>
                         ))}
                     </ul>
-                    <p>No se borran: se conservan y siguen contando. {datos.dondeGestionarlos}</p>
+                    {desactivarYQuitar ? (
+                        <p>Si conservás los cargos, siguen contando. El retiro conserva una copia en el historial.</p>
+                    ) : (
+                        <p>Se conservan y siguen contando. {datos.dondeGestionarlos}</p>
+                    )}
                     {posteriores.some((r) => r.pendiente) && (
                         <p>
                             Los que están sin pagar siguen pendientes. Si no hay que pagarlos, descartalos desde
@@ -187,15 +198,27 @@ function Contenido({ datos, reactiva, onListo }: { datos: DatosVigencia; reactiv
                 </div>
             )}
 
-            <Button type="button" className="w-full" disabled={isPending || error !== null} onClick={guardar}>
+            <Button type="button" className="w-full" disabled={isPending || error !== null} onClick={() => guardar()}>
                 {isPending
                     ? 'Guardando...'
                     : reactiva
                       ? 'Reactivar'
                       : posteriores
-                        ? `Desactivar y conservar esos ${registros}`
+                        ? desactivarYQuitar ? 'Desactivar y Conservar Cargos' : `Desactivar y conservar esos ${registros}`
                         : 'Desactivar'}
             </Button>
+            {posteriores && desactivarYQuitar && (
+                <div className="space-y-2">
+                    <Label htmlFor="motivoRetiro">Motivo del retiro</Label>
+                    <Textarea id="motivoRetiro" value={motivo} maxLength={500}
+                        onChange={(event) => setMotivo(event.target.value)} />
+                    <Button type="button" variant="destructive" className="w-full"
+                        disabled={isPending || error !== null || motivo.trim().length < 3 || posteriores.some((r) => r.impedimentoRetiro)}
+                        onClick={() => guardar(true)}>
+                        Desactivar y Quitar Cargos
+                    </Button>
+                </div>
+            )}
         </div>
     );
 }

@@ -23,7 +23,7 @@ export function ReponerDeudaDialog({ deuda }: { deuda: Deuda }) {
                 <DialogHeader>
                     <DialogTitle>Reponer &quot;{deuda.descripcion}&quot;</DialogTitle>
                 </DialogHeader>
-                <ReponerDeudaForm deuda={deuda} onSuccess={() => setOpen(false)} />
+                {open && <ReponerDeudaForm key={deuda.id} deuda={deuda} onSuccess={() => setOpen(false)} />}
             </DialogContent>
         </Dialog>
     );

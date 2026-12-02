@@ -57,7 +57,7 @@ export async function getMesesPendientesDeReparto(): Promise<MesPendienteDeRepar
         // zona horaria de la sesión: un vencimiento del día 1 a las 00:00 UTC es de
         // ese mes aunque la base esté configurada en hora argentina (UTC-3).
         `WITH meses AS (
-       SELECT DISTINCT date_trunc('month', vencimiento AT TIME ZONE 'UTC')::date AS mes FROM cargos
+       SELECT DISTINCT date_trunc('month', vencimiento AT TIME ZONE 'UTC')::date AS mes FROM cargos WHERE retirado_at IS NULL
      )
      SELECT mes::timestamp AT TIME ZONE 'UTC' AS mes
      FROM meses
@@ -113,7 +113,7 @@ const PARTES_DE_UN_GASTO_DE_ARQ = `
          SELECT CASE WHEN g.moneda = 'USD' THEN 'USDC' ELSE 'ARS' END, g.monto WHERE g.arq_ars IS NULL
        ) parte`;
 
-function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string {
+export function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string {
     const esArq = cuenta === 'ARQ';
     const pagosDeClientes =
         cuenta === 'CUENTA'
@@ -157,6 +157,12 @@ function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string {
        FROM movimientos_cuenta mc
        JOIN inicio i ON mc.fecha >= i.desde
        WHERE mc.tipo IN ('INGRESO', 'RETIRO') AND mc.cuenta = '${cuenta}'
+       UNION ALL
+       SELECT a.id::text, 'AJUSTE_SALDO', a.fecha, a.motivo, a.moneda, a.diferencia,
+              1, 3, a.created_at
+       FROM ajustes_saldo a
+       JOIN inicio i ON a.fecha >= i.desde
+       WHERE a.cuenta = '${cuenta}'
        UNION ALL
        SELECT g.id,
               CASE WHEN g.gasto_fijo_id IS NOT NULL THEN 'GASTO_FIJO' ELSE 'GASTO' END,
@@ -230,7 +236,7 @@ export function getCajaDeAhorro(): Promise<SaldoEnPesos | null> {
     return getSaldo('CAJA_AHORRO');
 }
 
-// Cuántos renglones muestra el historial de cada saldo (pedido del equipo).
+// El historial muestra los movimientos recientes y conserva acceso a los ajustes anteriores.
 const MAX_MOVIMIENTOS_SALDO = 10;
 
 // Historial de una de las dos tarjetas: los movimientos de getSaldo, cada
@@ -247,14 +253,15 @@ async function getMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): Promise
                 ${cuenta === 'ARQ' ? 'PARTITION BY moneda_original' : ''}
                 ORDER BY fecha, orden, created_at, id
                 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-              ) AS saldo
+              ) AS saldo,
+              ROW_NUMBER() OVER (ORDER BY fecha DESC, orden DESC, created_at DESC, id DESC) AS reciente
        FROM movimientos
      )
      SELECT cs.*, g.monto - g.arq_usdc AS usd_convertidos, g.arq_cotizacion, g.vencimiento_id IS NULL AS programado
      FROM con_saldo cs
      LEFT JOIN gastos g ON cs.tipo IN ('GASTO_FIJO', 'GASTO') AND cs.moneda_original = 'ARS' AND g.id = cs.id AND g.arq_ars IS NOT NULL
-     ORDER BY cs.fecha DESC, cs.orden DESC, cs.created_at DESC, cs.id DESC
-     LIMIT $1`,
+     WHERE cs.reciente <= $1 OR cs.tipo = 'AJUSTE_SALDO'
+     ORDER BY cs.fecha DESC, cs.orden DESC, cs.created_at DESC, cs.id DESC`,
         [MAX_MOVIMIENTOS_SALDO]
     );
     return rows.map(mapMovimientoSaldo);

@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { ColumnDef } from '@tanstack/react-table';
 import { Cargo } from '../types';
-import { calcularEstadoCargo, nombreServicio, restanteDeCargo, totalPendientePorServicio } from '../services';
+import { calcularEstadoCargo, nombreServicio, restanteDeCargo } from '../services';
 import { BotoneraVistas } from '@/components/shared/barra-herramientas';
 import { DataTable } from '@/components/shared/data-table';
 import { StatusBadge } from '@/components/shared/status-badge';
@@ -16,7 +16,7 @@ import { DetalleCargoDialog, inicioPeriodo } from './detalle-cargo-dialog';
 import { RegistrarPagoCargoButton } from './registrar-pago-cargo-button';
 import { QuitarCargoDialog } from './quitar-cargo-dialog';
 
-function columnas(clientes: Cliente[], pendientesPorServicio: Map<string, number>): ColumnDef<Cargo>[] {
+function columnas(clientes: Cliente[]): ColumnDef<Cargo>[] {
     return [
         {
             accessorKey: 'clienteNombre',
@@ -70,12 +70,8 @@ function columnas(clientes: Cliente[], pendientesPorServicio: Map<string, number
             id: 'acciones',
             header: '',
             cell: ({ row }) => {
-                // El botón solo aparece si ESTA fila tiene saldo propio (no
-                // tiene sentido invitar a pagar un cargo ya cubierto), pero
-                // el monto sugerido sigue siendo el total pendiente del
-                // servicio (ver comentario de totalPendientePorServicio).
+                // Ofrecer el cobro solo en filas con saldo pendiente.
                 const debe = restanteDeCargo(row.original) > 0;
-                const pendienteServicio = pendientesPorServicio.get(row.original.servicioId) ?? 0;
                 return (
                     <div className="flex items-center justify-end gap-1">
                         <DetalleCargoDialog cargo={row.original} />
@@ -84,7 +80,6 @@ function columnas(clientes: Cliente[], pendientesPorServicio: Map<string, number
                             <RegistrarPagoCargoButton
                                 clienteId={row.original.clienteId}
                                 servicioId={row.original.servicioId}
-                                montoSugerido={pendienteServicio}
                                 clientes={clientes}
                             />
                         )}
@@ -114,10 +109,9 @@ function perteneceAVista(cargo: Cargo, vista: Vista): boolean {
 export function CargosTable({ cargos, clientes }: { cargos: Cargo[]; clientes: Cliente[] }) {
     const [vista, setVista] = useState<Vista>('PENDIENTES');
     // Sobre todos los cargos, no sólo los de la vista elegida.
-    const pendientesPorServicio = totalPendientePorServicio(cargos);
     return (
         <DataTable
-            columns={columnas(clientes, pendientesPorServicio)}
+            columns={columnas(clientes)}
             // Del período más nuevo al más viejo, según la fecha que se muestra.
             data={cargos
                 .filter((c) => perteneceAVista(c, vista))

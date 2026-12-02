@@ -53,7 +53,6 @@ interface PagoFormProps {
     clienteIdFijo?: string; // cuando se registra desde el detalle de un cliente
     clienteIdInicial?: string; // precargado pero editable (el cliente filtrado en Ingresos)
     servicioIdFijo?: string; // cuando se registra desde un cargo puntual
-    montoSugerido?: number; // precarga el monto (ej. el saldo pendiente del cargo)
     onSuccess?: () => void;
 }
 
@@ -63,7 +62,6 @@ export function PagoForm({
     clienteIdFijo,
     clienteIdInicial,
     servicioIdFijo,
-    montoSugerido,
     onSuccess,
 }: PagoFormProps) {
     const router = useRouter();
@@ -84,7 +82,7 @@ export function PagoForm({
             clienteId: pago?.clienteId ?? clienteIdFijo ?? clienteIdInicial ?? '',
             servicioId: pago?.servicioId ?? servicioIdFijo ?? '',
             fecha: pago?.fecha ?? new Date(),
-            montoPagado: pago?.montoPagado ?? montoSugerido ?? 0,
+            montoPagado: pago?.montoPagado ?? '',
             monedaPago: pago?.monedaPago ?? 'ARS',
             tipoCambio: pago?.tipoCambio ?? undefined,
             metodoPago: pago?.metodoPago ?? 'TRANSFERENCIA',
@@ -108,10 +106,12 @@ export function PagoForm({
         }
         const params = new URLSearchParams({ clienteId: clienteSeleccionado });
         if (pago) params.set('excluirPagoId', pago.id);
-        fetch(`/api/servicios/por-cliente?${params}`)
-            .then((res) => res.json())
-            .then(setServicios)
-            .catch(() => setServicios([]));
+        const abortar = new AbortController();
+        fetch(`/api/servicios/por-cliente?${params}`, { signal: abortar.signal, cache: 'no-store' })
+            .then((res) => res.ok ? res.json() : [])
+            .then((lista) => { if (!abortar.signal.aborted) setServicios(lista); })
+            .catch(() => { if (!abortar.signal.aborted) setServicios([]); });
+        return () => abortar.abort();
     }, [clienteSeleccionado, pago]);
 
     // Al elegir un servicio, la moneda en la que pagó arranca igual a la del
@@ -228,7 +228,10 @@ export function PagoForm({
                                 value={field.value}
                                 onValueChange={(value) => {
                                     // El servicio elegido era del cliente anterior: hay que volver a elegirlo.
-                                    if (value !== field.value) setValue('servicioId', '');
+                                    if (value !== field.value) {
+                                        setValue('servicioId', '');
+                                        if (!esEdicion) setValue('montoPagado', '');
+                                    }
                                     field.onChange(value);
                                 }}
                             >
@@ -271,7 +274,10 @@ export function PagoForm({
                         name="servicioId"
                         control={control}
                         render={({ field }) => (
-                            <Select value={field.value} onValueChange={field.onChange} disabled={!clienteSeleccionado}>
+                            <Select value={field.value} disabled={!clienteSeleccionado} onValueChange={(value) => {
+                                if (!esEdicion && value !== field.value) setValue('montoPagado', '');
+                                field.onChange(value);
+                            }}>
                                 <SelectTrigger id="servicioId">
                                     <SelectValue placeholder="Sin asociar a un servicio puntual">
                                         {(value: string) => {
@@ -296,6 +302,14 @@ export function PagoForm({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                     <Label htmlFor="montoPagado">Monto recibido *</Label>
+                    {!esEdicion && servicioElegido && servicioElegido.saldo_pendiente > 0 && (
+                        <Button type="button" variant="outline" size="sm" onClick={() => {
+                            setValue('monedaPago', servicioElegido.moneda);
+                            setValue('montoPagado', servicioElegido.saldo_pendiente, { shouldValidate: true, shouldDirty: true });
+                        }}>
+                            Completar Total Pendiente ({servicioElegido.moneda})
+                        </Button>
+                    )}
                     <div className="flex gap-2">
                         <Input
                             id="montoPagado"
@@ -309,7 +323,10 @@ export function PagoForm({
                             name="monedaPago"
                             control={control}
                             render={({ field }) => (
-                                <Select value={field.value} onValueChange={field.onChange}>
+                                <Select value={field.value} onValueChange={(value) => {
+                                    if (!esEdicion && value !== field.value) setValue('montoPagado', '');
+                                    field.onChange(value);
+                                }}>
                                     <SelectTrigger id="monedaPago" className="w-24">
                                         <SelectValue />
                                     </SelectTrigger>

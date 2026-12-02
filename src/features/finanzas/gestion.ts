@@ -65,6 +65,7 @@ async function getMovimientos(hoy: string): Promise<Movimiento[]> {
            SELECT 'FACTURADO', k.id, (k.vencimiento AT TIME ZONE 'UTC')::date, c.id, c.nombre, c.color,
                   k.moneda::text, k.monto, false, NULL
            FROM cargos k JOIN clientes c ON c.id = k.cliente_id
+           WHERE k.retirado_at IS NULL
          )
          SELECT m.*, m.dia::text AS dia,
                 CASE WHEN m.moneda = 'ARS' THEN 1

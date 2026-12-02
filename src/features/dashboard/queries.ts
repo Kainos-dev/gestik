@@ -84,6 +84,7 @@ export async function getCargosFacturadoMes(mes: Date = new Date()): Promise<Car
          COALESCE(pps.total_pagado, 0) AS total_pagado_servicio
        FROM cargos c
        LEFT JOIN pagos_por_servicio pps ON pps.servicio_id = c.servicio_id
+       WHERE c.retirado_at IS NULL
      )
      SELECT
        a.id, a.moneda, a.monto, a.vencimiento,
@@ -153,7 +154,7 @@ export async function getCargosProyectadosMeses(meses: Date[]): Promise<CargoFac
         `SELECT s.id, s.tipo, s.nombre_personalizado, s.proximo_vencimiento, s.precio, s.moneda,
             s.frecuencia, s.vence_fin_de_mes, s.fecha_inicio, s.fecha_fin::text AS fecha_fin,
             s.cobrar_desde::text AS cobrar_desde, ${sqlPeriodos('servicio_id', 's.id')} AS periodos,
-            (SELECT MAX(g.vencimiento) FROM cargos g WHERE g.servicio_id = s.id) AS ultimo_vencimiento,
+            (SELECT MAX(g.vencimiento) FROM cargos g WHERE g.retirado_at IS NULL AND g.servicio_id = s.id) AS ultimo_vencimiento,
             c.nombre AS cliente_nombre, c.color AS cliente_color,
             CASE WHEN s.moneda = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('CURRENT_DATE')} END AS tipo_cambio
      FROM servicios s

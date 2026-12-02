@@ -29,6 +29,7 @@ export async function getCargos(db: Consultable = pool): Promise<Cargo[]> {
          COALESCE(pps.total_pagado, 0) AS total_pagado_servicio
        FROM cargos c
        LEFT JOIN pagos_por_servicio pps ON pps.servicio_id = c.servicio_id
+       WHERE c.retirado_at IS NULL
      )
      SELECT
        a.id, a.cliente_id, a.servicio_id, a.periodo, a.vencimiento, a.monto, a.moneda, a.notas, a.created_at, a.updated_at,
@@ -73,6 +74,7 @@ export async function getSaldoPorCliente(): Promise<SaldoCliente[]> {
         `WITH cargos_cliente AS (
        SELECT cliente_id, moneda, SUM(monto) AS total_cargos, COUNT(*) AS cantidad_cargos
        FROM cargos
+       WHERE retirado_at IS NULL
        GROUP BY cliente_id, moneda
      ),
      pagos_cliente AS (
@@ -128,6 +130,7 @@ export async function getSaldoVencidoPorCliente(): Promise<SaldoCliente[]> {
          COALESCE(pps.total_pagado, 0) AS total_pagado_servicio
        FROM cargos c
        LEFT JOIN pagos_por_servicio pps ON pps.servicio_id = c.servicio_id
+       WHERE c.retirado_at IS NULL
      ),
      pendiente_por_cargo AS (
        SELECT

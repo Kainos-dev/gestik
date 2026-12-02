@@ -9,6 +9,7 @@ import { DetalleGastosFijos } from '@/features/gastos/components/gastos-fijos-to
 import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import { formatCurrency } from '@/lib/moneda';
 import { cn, formatDate } from '@/lib/utils';
+import { AjustarSaldoDialog } from './ajustar-saldo-dialog';
 import { TarjetaSaldo } from './tarjeta-saldo';
 import { AccionesCuenta } from './movimiento-cuenta-dialog';
 import { TarjetaSueldos } from './tarjeta-sueldos';
@@ -85,6 +86,7 @@ function MovimientosTabla({ movimientos }: { movimientos: MovimientoSaldo[] }) {
 }
 
 const TIPO_MOVIMIENTO_LABELS: Record<MovimientoSaldo['tipo'], string> = {
+    AJUSTE_SALDO: 'Ajuste de Saldo',
     SALDO_INICIAL: 'Saldo inicial',
     INGRESO: 'Ingreso manual',
     RETIRO: 'Retiro manual',
@@ -173,7 +175,7 @@ export function SaldosCuentaYAhorro({
                 align="start"
                 explicacion="Incluye ingresos de clientes, gastos y reposiciones pagados desde Mercado Pago, y movimientos manuales y transferencias. Los movimientos en dólares conservan la conversión al dólar blue venta de su fecha."
                 detalle={<MovimientosTabla movimientos={movimientosCuenta} />}
-                acciones={<AccionesCuenta cuenta="CUENTA" />}
+                acciones={<><AccionesCuenta cuenta="CUENTA" /><AjustarSaldoDialog cuenta="CUENTA" ars={disponible?.total ?? null} /></>}
             >
                 <ValorSaldo saldo={disponible} />
                 <UltimosMovimientosCompactos movimientos={movimientosCuenta} />
@@ -183,7 +185,7 @@ export function SaldosCuentaYAhorro({
                 align="end"
                 explicacion="Saldos reales en pesos y en USDC. El equivalente en dólares suma los USDC y los pesos pasados al dólar cripto venta (lo que cuesta comprar cada dólar), porque ARQ convierte los pesos al pagar un servicio en dólares. Es el mismo dinero, no uno adicional: no son dólares comprados, cambia con la cotización y no incluye comisiones."
                 detalle={<MovimientosTabla movimientos={movimientosArq} />}
-                acciones={<AccionesCuenta cuenta="ARQ" />}
+                acciones={<><AccionesCuenta cuenta="ARQ" /><AjustarSaldoDialog cuenta="ARQ" ars={arq.ars} usdc={arq.usdc} /></>}
             >
                 <ValorSaldo saldo={{ total: arq.ars, faltaCotizacion: false }} />
                 {arq.usdc !== 0 && <p className="text-sm font-medium">{formatearSaldo(arq.usdc, 'USDC')}</p>}
@@ -240,7 +242,7 @@ export function BalanceMensualPanel({
                 align="end"
                 explicacion="Saldo en pesos a partir del saldo inicial, los ingresos, los retiros, las transferencias y los gastos pagados con la Caja de Ahorro."
                 detalle={<MovimientosTabla movimientos={movimientosAhorro} />}
-                acciones={<AccionesCuenta cuenta="CAJA_AHORRO" />}
+                acciones={<><AccionesCuenta cuenta="CAJA_AHORRO" /><AjustarSaldoDialog cuenta="CAJA_AHORRO" ars={cajaDeAhorro?.total ?? null} /></>}
             >
                 <ValorSaldo saldo={cajaDeAhorro} compacto />
                 <UltimosMovimientosCompactos movimientos={movimientosAhorro} />

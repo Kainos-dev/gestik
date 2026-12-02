@@ -128,8 +128,8 @@ function FilaCobro({ aviso, clientes }: { aviso: AvisoCobro; clientes: Cliente[]
                             ) : (
                                 s.sugerido > s.total && (
                                     <p className="text-xs text-muted-foreground">
-                                        Con lo que vence más adelante, el servicio debe{' '}
-                                        {formatCurrency(s.sugerido, s.moneda)}: es el monto que se sugiere.
+                                        Con los próximos vencimientos, el total previsto es{' '}
+                                        {formatCurrency(s.sugerido, s.moneda)}.
                                     </p>
                                 )
                             )}
@@ -138,7 +138,6 @@ function FilaCobro({ aviso, clientes }: { aviso: AvisoCobro; clientes: Cliente[]
                             <RegistrarPagoCargoButton
                                 clienteId={aviso.clienteId}
                                 servicioId={s.servicioId}
-                                montoSugerido={s.sugerido}
                                 clientes={clientes}
                             />
                         )}

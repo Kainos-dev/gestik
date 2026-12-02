@@ -35,7 +35,7 @@ export async function getServiciosParaSelector(clienteId: string, excluirPagoId?
     const { rows } = await pool.query(
         `SELECT s.id, s.tipo, s.nombre_personalizado, s.moneda,
             GREATEST(0,
-              COALESCE((SELECT SUM(c.monto) FROM cargos c WHERE c.servicio_id = s.id), 0)
+              COALESCE((SELECT SUM(c.monto) FROM cargos c WHERE c.retirado_at IS NULL AND c.servicio_id = s.id), 0)
               - COALESCE((SELECT SUM(p.monto) FROM pagos p
                           WHERE p.servicio_id = s.id AND ($2::text IS NULL OR p.id <> $2)), 0)
             )::float8 AS saldo_pendiente

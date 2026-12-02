@@ -22,6 +22,7 @@ export type EstadoPagoServicio = "AL_DIA" | "ATRASADO";
 
 export interface CargoPosterior {
   id: string;
+  impedimentoRetiro?: string;
   vencimiento: string; // "YYYY-MM-DD"
   monto: number;
   moneda: Moneda;

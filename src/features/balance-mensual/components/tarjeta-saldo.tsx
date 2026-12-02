@@ -78,7 +78,7 @@ export function TarjetaSaldo({ titulo, explicacion, align, children, detalle, ac
                     <DialogHeader>
                         <DialogTitle>{titulo}</DialogTitle>
                         <DialogDescription>
-                            Últimos 10 movimientos, del más nuevo al más viejo. &quot;Saldo&quot; es cómo quedó la
+                            Últimos 10 movimientos y ajustes anteriores, del más nuevo al más viejo. &quot;Saldo&quot; es cómo quedó la
                             cuenta después de cada uno.
                         </DialogDescription>
                     </DialogHeader>

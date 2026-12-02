@@ -34,6 +34,8 @@ export function vigenciaDeServicio(servicio: Servicio): DatosVigencia {
                 ? []
                 : fechasDeCobro({ ...servicio, periodos: nuevos }).filter((dia) => !fechaFin || dia <= fechaFin),
         desactivar: async (desde, conservar) => adaptar(await desactivarServicio(servicio.id, desde, conservar)),
+        desactivarYQuitar: async (desde, motivo, cargos) =>
+            adaptar(await desactivarServicio(servicio.id, desde, false, { motivo, cargos })),
         reactivar: async (fecha) => adaptar(await reactivarServicio(servicio.id, fecha)),
     };
 }

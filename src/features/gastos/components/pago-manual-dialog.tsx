@@ -73,7 +73,7 @@ function Contenido({ gastoFijoId, origenFondos, pago, onListo }: PagoManualProps
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
     const hoy = hoyEnArgentina();
-    const [monto, setMonto] = useState(String(pago.monto).replace('.', ','));
+    const [monto, setMonto] = useState('');
     const [fecha, setFecha] = useState(new Date(`${hoy}T00:00:00Z`));
     const [cuenta, setCuenta] = useState<OrigenFondos>(origenFondos);
     const [descartando, setDescartando] = useState(false);
@@ -154,11 +154,15 @@ function Contenido({ gastoFijoId, origenFondos, pago, onListo }: PagoManualProps
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="space-y-1.5">
                     <Label htmlFor="montoPago">Monto pagado ({pago.moneda}) *</Label>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setMonto(String(pago.monto).replace('.', ','))}>
+                        Completar Total Pendiente
+                    </Button>
                     <Input
                         id="montoPago"
                         type="text"
                         inputMode="decimal"
                         autoComplete="off"
+                        required
                         value={monto}
                         onChange={(e) => setMonto(e.target.value)}
                     />

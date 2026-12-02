@@ -42,11 +42,12 @@ export function ReponerDeudaForm({ deuda, onSuccess }: { deuda: Deuda; onSuccess
         register,
         handleSubmit,
         control,
+        setValue,
         formState: { errors },
     } = useForm<ReposicionDeudaInput>({
         resolver: zodResolver(ReposicionDeudaSchema),
         defaultValues: {
-            montoPagado: 0,
+            montoPagado: '',
             monedaPago: deuda.moneda,
             origenFondos: 'CUENTA',
             fecha: new Date(),
@@ -82,6 +83,7 @@ export function ReponerDeudaForm({ deuda, onSuccess }: { deuda: Deuda; onSuccess
     }
 
     const sinCotizacion = requiereConversion && !cotizacionOk;
+    const pendiente = Math.max(0, Math.round((deuda.montoTotal - deuda.montoRepuesto) * 100) / 100);
 
     function onSubmit(data: ReposicionDeudaInput) {
         startTransition(async () => {
@@ -110,19 +112,30 @@ export function ReponerDeudaForm({ deuda, onSuccess }: { deuda: Deuda; onSuccess
     return (
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
             <p className="text-sm text-muted-foreground">
-                Falta reponer {formatCurrency(deuda.montoTotal - deuda.montoRepuesto, deuda.moneda)} de{' '}
+                Falta reponer {formatCurrency(pendiente, deuda.moneda)} de{' '}
                 {formatCurrency(deuda.montoTotal, deuda.moneda)}.
             </p>
 
             <div className="space-y-1.5">
                 <Label htmlFor="montoPagado">Monto que se repone *</Label>
+                {pendiente > 0 && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => {
+                        setValue('monedaPago', deuda.moneda);
+                        setValue('montoPagado', pendiente, { shouldValidate: true, shouldDirty: true });
+                    }}>
+                        Completar Total Pendiente ({deuda.moneda})
+                    </Button>
+                )}
                 <div className="flex gap-2">
                     <Input id="montoPagado" type="text" inputMode="decimal" autoComplete="off" className="flex-1" {...register('montoPagado')} />
                     <Controller
                         name="monedaPago"
                         control={control}
                         render={({ field }) => (
-                            <Select value={field.value} onValueChange={field.onChange}>
+                            <Select value={field.value} onValueChange={(value) => {
+                                if (value !== field.value) setValue('montoPagado', '');
+                                field.onChange(value);
+                            }}>
                                 <SelectTrigger id="monedaPago" className="w-24">
                                     <SelectValue />
                                 </SelectTrigger>
