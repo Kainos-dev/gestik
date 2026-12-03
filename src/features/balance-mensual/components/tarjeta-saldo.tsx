@@ -16,6 +16,16 @@ interface TarjetaSaldoProps {
     acciones?: ReactNode; // botones extra (ej. ingresar/retirar plata) — no abren el historial
 }
 
+// Para un botón dentro de la tarjeta: sus clicks (incluido el diálogo que
+// abre, que en el árbol de React sigue colgando de acá) no abren el historial.
+export function AccionTarjeta({ children, className }: { children: ReactNode; className?: string }) {
+    return (
+        <div className={className} onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
+            {children}
+        </div>
+    );
+}
+
 // Tarjeta grande (más que las KPI de arriba) para un saldo acumulado
 // ("Plata disponible en cuenta", "Caja de ahorro"). Clickeable como
 // KpiDetalleCard, pero no puede ser un <button>: adentro tiene el trigger
@@ -63,13 +73,7 @@ export function TarjetaSaldo({ titulo, explicacion, align, children, detalle, ac
                     {/* mt-auto: con la tarjeta más alta (Balance Mensual a pantalla completa) los botones quedan abajo. */}
                     <CardContent className="mt-auto flex flex-wrap items-center justify-between gap-2">
                         <p className="text-xs text-muted-foreground">Ver últimos movimientos</p>
-                        {acciones && (
-                            // Los clicks adentro (incluido el diálogo que abren, que en el
-                            // árbol de React sigue colgando de acá) no abren el historial.
-                            <div onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
-                                {acciones}
-                            </div>
-                        )}
+                        {acciones && <AccionTarjeta>{acciones}</AccionTarjeta>}
                     </CardContent>
                 </Card>
             </div>

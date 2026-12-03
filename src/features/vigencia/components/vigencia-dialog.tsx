@@ -209,11 +209,11 @@ function Contenido({ datos, reactiva, onListo }: { datos: DatosVigencia; reactiv
             </Button>
             {posteriores && desactivarYQuitar && (
                 <div className="space-y-2">
-                    <Label htmlFor="motivoRetiro">Motivo del retiro</Label>
+                    <Label htmlFor="motivoRetiro">Motivo del retiro (opcional)</Label>
                     <Textarea id="motivoRetiro" value={motivo} maxLength={500}
                         onChange={(event) => setMotivo(event.target.value)} />
                     <Button type="button" variant="destructive" className="w-full"
-                        disabled={isPending || error !== null || motivo.trim().length < 3 || posteriores.some((r) => r.impedimentoRetiro)}
+                        disabled={isPending || error !== null || posteriores.some((r) => r.impedimentoRetiro)}
                         onClick={() => guardar(true)}>
                         Desactivar y Quitar Cargos
                     </Button>

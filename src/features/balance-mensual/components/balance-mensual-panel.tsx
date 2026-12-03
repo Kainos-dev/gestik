@@ -1,4 +1,5 @@
 // src/features/balance-mensual/components/balance-mensual-panel.tsx
+import type { ReactNode } from 'react';
 import { MovimientoSaldo, RepartoMensual } from '../types';
 import type { SaldoEnPesos } from '../queries';
 import type { PorcentajeSueldo } from '../services';
@@ -10,7 +11,7 @@ import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import { formatCurrency } from '@/lib/moneda';
 import { cn, formatDate } from '@/lib/utils';
 import { AjustarSaldoDialog } from './ajustar-saldo-dialog';
-import { TarjetaSaldo } from './tarjeta-saldo';
+import { AccionTarjeta, TarjetaSaldo } from './tarjeta-saldo';
 import { AccionesCuenta } from './movimiento-cuenta-dialog';
 import { TarjetaSueldos } from './tarjeta-sueldos';
 
@@ -138,12 +139,17 @@ function UltimosMovimientosCompactos({ movimientos }: { movimientos: MovimientoS
     );
 }
 
-function ValorSaldo({ saldo, compacto }: { saldo: SaldoEnPesos | null; compacto?: boolean }) {
+// El importe a la izquierda y la acción ("Ajustar Saldo") a la derecha, en el
+// mismo renglón. Si en un celular no entran, la acción baja y sigue a la derecha.
+function ValorSaldo({ saldo, compacto, accion }: { saldo: SaldoEnPesos | null; compacto?: boolean; accion?: ReactNode }) {
     return (
         <>
-            <p className={cn("text-3xl font-semibold", !compacto && "lg:text-[clamp(2.25rem,5vh,3.75rem)]")}>
-                {saldo !== null ? formatCurrency(saldo.total, 'ARS') : '—'}
-            </p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <p className={cn("min-w-0 text-3xl font-semibold", !compacto && "lg:text-[clamp(2.25rem,5vh,3.75rem)]")}>
+                    {saldo !== null ? formatCurrency(saldo.total, 'ARS') : '—'}
+                </p>
+                {accion && <AccionTarjeta className="ml-auto shrink-0">{accion}</AccionTarjeta>}
+            </div>
             {saldo?.faltaCotizacion && (
                 <p className="text-xs text-amber-500">
                     Hay movimientos en dólares sin cotización guardada que no se están contando.
@@ -175,9 +181,9 @@ export function SaldosCuentaYAhorro({
                 align="start"
                 explicacion="Incluye ingresos de clientes, gastos y reposiciones pagados desde Mercado Pago, y movimientos manuales y transferencias. Los movimientos en dólares conservan la conversión al dólar blue venta de su fecha."
                 detalle={<MovimientosTabla movimientos={movimientosCuenta} />}
-                acciones={<><AccionesCuenta cuenta="CUENTA" /><AjustarSaldoDialog cuenta="CUENTA" ars={disponible?.total ?? null} /></>}
+                acciones={<AccionesCuenta cuenta="CUENTA" />}
             >
-                <ValorSaldo saldo={disponible} />
+                <ValorSaldo saldo={disponible} accion={<AjustarSaldoDialog cuenta="CUENTA" ars={disponible?.total ?? null} />} />
                 <UltimosMovimientosCompactos movimientos={movimientosCuenta} />
             </TarjetaSaldo>
             <TarjetaSaldo
@@ -185,9 +191,9 @@ export function SaldosCuentaYAhorro({
                 align="end"
                 explicacion="Saldos reales en pesos y en USDC. El equivalente en dólares suma los USDC y los pesos pasados al dólar cripto venta (lo que cuesta comprar cada dólar), porque ARQ convierte los pesos al pagar un servicio en dólares. Es el mismo dinero, no uno adicional: no son dólares comprados, cambia con la cotización y no incluye comisiones."
                 detalle={<MovimientosTabla movimientos={movimientosArq} />}
-                acciones={<><AccionesCuenta cuenta="ARQ" /><AjustarSaldoDialog cuenta="ARQ" ars={arq.ars} usdc={arq.usdc} /></>}
+                acciones={<AccionesCuenta cuenta="ARQ" />}
             >
-                <ValorSaldo saldo={{ total: arq.ars, faltaCotizacion: false }} />
+                <ValorSaldo saldo={{ total: arq.ars, faltaCotizacion: false }} accion={<AjustarSaldoDialog cuenta="ARQ" ars={arq.ars} usdc={arq.usdc} />} />
                 {arq.usdc !== 0 && <p className="text-sm font-medium">{formatearSaldo(arq.usdc, 'USDC')}</p>}
                 <p className="text-sm text-muted-foreground">
                     {capacidad === null
@@ -242,9 +248,9 @@ export function BalanceMensualPanel({
                 align="end"
                 explicacion="Saldo en pesos a partir del saldo inicial, los ingresos, los retiros, las transferencias y los gastos pagados con la Caja de Ahorro."
                 detalle={<MovimientosTabla movimientos={movimientosAhorro} />}
-                acciones={<><AccionesCuenta cuenta="CAJA_AHORRO" /><AjustarSaldoDialog cuenta="CAJA_AHORRO" ars={cajaDeAhorro?.total ?? null} /></>}
+                acciones={<AccionesCuenta cuenta="CAJA_AHORRO" />}
             >
-                <ValorSaldo saldo={cajaDeAhorro} compacto />
+                <ValorSaldo saldo={cajaDeAhorro} compacto accion={<AjustarSaldoDialog cuenta="CAJA_AHORRO" ars={cajaDeAhorro?.total ?? null} />} />
                 <UltimosMovimientosCompactos movimientos={movimientosAhorro} />
             </TarjetaSaldo>
         </div>

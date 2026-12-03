@@ -1,5 +1,8 @@
 import type { PoolClient } from 'pg';
 
+// Se guarda cuando se desactiva un servicio quitando cargos sin escribir un motivo.
+export const MOTIVO_RETIRO_AUTOMATICO = 'Cargo retirado por desactivación del servicio';
+
 export async function archivarRetiroCargos(client: PoolClient, ids: string[], motivo: string, desde?: string) {
     await client.query(
         `INSERT INTO historial_ediciones (tabla, registro_id, datos_anteriores, datos_nuevos)

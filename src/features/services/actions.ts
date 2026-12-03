@@ -3,7 +3,7 @@
 
 import type { PoolClient } from "pg";
 import { pool } from "@/lib/db";
-import { archivarRetiroCargos } from "@/features/cargos/db";
+import { archivarRetiroCargos, MOTIVO_RETIRO_AUTOMATICO } from "@/features/cargos/db";
 import { revalidatePath } from "next/cache";
 import { refrescarAvisos } from "@/features/avisos/refrescar";
 import { ServicioSchema, ServicioInput } from "./schema";
@@ -262,11 +262,13 @@ export async function desactivarServicio(
   id: string,
   desde: string,
   conservarCargosPosteriores = false,
-  retiro?: { motivo: string; cargos: { id: string; monto: number; moneda: string; fecha: string }[] },
+  retiro?: { motivo?: string; cargos: { id: string; monto: number; moneda: string; fecha: string }[] },
 ): Promise<ResultadoServicio> {
-  const motivo = typeof retiro?.motivo === 'string' ? retiro.motivo.trim() : undefined;
-  if (retiro && (!motivo || motivo.length < 3 || motivo.length > 500 || !Array.isArray(retiro.cargos))) {
-    return { ok: false, error: "Escribí un motivo de entre 3 y 500 caracteres" };
+  // El motivo es opcional: sin él, el historial guarda una descripción automática.
+  const motivoEscrito = typeof retiro?.motivo === 'string' ? retiro.motivo.trim() : '';
+  const motivo = motivoEscrito || MOTIVO_RETIRO_AUTOMATICO;
+  if (retiro && (motivoEscrito.length > 500 || !Array.isArray(retiro.cargos))) {
+    return { ok: false, error: "El motivo no puede superar los 500 caracteres" };
   }
 
   const resultado = await enTransaccion(async (client): Promise<ResultadoServicio> => {
@@ -323,7 +325,7 @@ export async function desactivarServicio(
       if (retiro && !coinciden) return { ok: false, error: "Los cargos cambiaron. Volvé a revisar la fecha." };
       if (retiro && rows.length > 0) {
         const ids = rows.map((fila) => fila.id);
-        await archivarRetiroCargos(client, ids, retiro.motivo.trim(), desde);
+        await archivarRetiroCargos(client, ids, motivo, desde);
         await client.query(
           `UPDATE cargos SET retirado_at = now() WHERE id = ANY($1::text[])`,
           [ids],

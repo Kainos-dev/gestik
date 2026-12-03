@@ -81,6 +81,34 @@ describe.skipIf(!url)('Retiro de cargos y ajustes de saldo en PostgreSQL', async
         expect((await getServicios()).find((s) => s.id === id)?.estadoEfectivo).toBe('PAUSADO');
     });
 
+    it.each([undefined, '', '   '])('retira sin motivo (%j): guarda una descripción automática y conserva el original', async (motivo) => {
+        const { id, cargoId } = await servicio();
+        expect(await desactivarServicio(id, desde, false, { motivo, cargos: await revisar(id) })).toEqual({ ok: true });
+        const { rows: [archivo] } = await pool.query(
+            `SELECT c.retirado_at, h.datos_anteriores AS original, h.datos_nuevos AS cambio
+             FROM cargos c JOIN historial_ediciones h ON h.registro_id = c.id WHERE c.id = $1`, [cargoId]
+        );
+        expect(archivo.retirado_at).toBeTruthy();
+        expect(archivo.original).toMatchObject({ id: cargoId, monto: 300000, retirado_at: null });
+        expect(archivo.cambio).toMatchObject({
+            quitado: true, motivo: 'Cargo retirado por desactivación del servicio', desactivado_desde: desde,
+        });
+        expect((await getCargos()).some((c) => c.id === cargoId)).toBe(false);
+    });
+
+    it('sin motivo tampoco retira un cargo con cobros aplicados', async () => {
+        const { id, clienteId, cargoId } = await servicio();
+        expect(await crearPago({
+            clienteId, servicioId: id, fecha: diciembre, montoPagado: 1000,
+            monedaPago: 'ARS', metodoPago: 'TRANSFERENCIA',
+        })).toMatchObject({ ok: true });
+        const cargos = await revisar(id);
+        expect(await desactivarServicio(id, desde, false, { motivo: '', cargos }))
+            .toMatchObject({ ok: false, cargosPosteriores: [{ id: cargoId, impedimentoRetiro: 'Tiene cobros aplicados' }] });
+        expect((await getServicios()).find((s) => s.id === id)?.estadoEfectivo).toBe('ACTIVO');
+        expect((await getCargos()).find((c) => c.id === cargoId)?.montoCubierto).toBe(1000);
+    });
+
     it('retira un cargo vencido, conserva el original y lo excluye de Avisos, Balance y cron', async () => {
         const { id, cargoId } = await servicio();
         expect(avisosDeCobros(await getCargos(), await getServicios(), '2026-12-10').pendientes.length).toBeGreaterThan(0);
@@ -172,7 +200,9 @@ describe.skipIf(!url)('Retiro de cargos y ajustes de saldo en PostgreSQL', async
         for (const [cuenta, leer] of [['CUENTA', getDisponibleEnCuenta], ['CAJA_AHORRO', getCajaDeAhorro]] as const) {
             const antes = (await leer())!.total;
             const datos = { cuenta, moneda: 'ARS', operacionId: operacion(), saldoVisto: antes, saldoReal: String(antes + 50), motivo: 'Saldo según extracto' } as const;
-            expect(await ajustarSaldo({ ...datos, motivo: ' ' })).toMatchObject({ ok: false });
+            for (const motivo of ['', ' ', 'ab']) {
+                expect(await ajustarSaldo({ ...datos, motivo })).toMatchObject({ ok: false });
+            }
             expect(await ajustarSaldo({ ...datos, moneda: 'USDC' })).toMatchObject({ ok: false });
             expect(await ajustarSaldo(datos)).toEqual({ ok: true, ajustado: true });
             expect((await leer())!.total).toBe(antes + 50);
