@@ -239,11 +239,16 @@ export function getCajaDeAhorro(): Promise<SaldoEnPesos | null> {
 // El historial muestra los movimientos recientes y conserva acceso a los ajustes anteriores.
 const MAX_MOVIMIENTOS_SALDO = 10;
 
-// Historial de una de las dos tarjetas: los movimientos de getSaldo, cada
-// uno con el saldo en pesos en que dejó la cuenta (acumulado sobre TODA la
-// historia, no sólo sobre los últimos 10 — así el renglón más nuevo
-// coincide con la tarjeta). A igual fecha, primero entra la plata y después
-// sale. Más nuevo primero.
+// Historial de una cuenta: los movimientos de getSaldo, cada uno con el saldo
+// en que dejó la cuenta. El saldo se acumula por fecha del movimiento (a igual
+// fecha, primero entra la plata y después sale) sobre TODA la historia.
+//
+// Lo que se muestra, en cambio, va del registrado más recientemente en Gestik
+// al más viejo (created_at), no por su fecha: un movimiento cargado hoy con
+// fecha de noviembre aparece arriba. Desempate estable: id, tipo y moneda (un
+// gasto de ARQ puede partirse en una parte en pesos y otra en USDC).
+const ORDEN_REGISTRO = 'created_at DESC, id DESC, tipo, moneda_original';
+
 async function getMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): Promise<MovimientoSaldo[]> {
     const { rows } = await pool.query(
         `WITH ${sqlMovimientos(cuenta)},
@@ -254,14 +259,14 @@ async function getMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): Promise
                 ORDER BY fecha, orden, created_at, id
                 ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
               ) AS saldo,
-              ROW_NUMBER() OVER (ORDER BY fecha DESC, orden DESC, created_at DESC, id DESC) AS reciente
+              ROW_NUMBER() OVER (ORDER BY ${ORDEN_REGISTRO}) AS reciente
        FROM movimientos
      )
      SELECT cs.*, g.monto - g.arq_usdc AS usd_convertidos, g.arq_cotizacion, g.vencimiento_id IS NULL AS programado
      FROM con_saldo cs
      LEFT JOIN gastos g ON cs.tipo IN ('GASTO_FIJO', 'GASTO') AND cs.moneda_original = 'ARS' AND g.id = cs.id AND g.arq_ars IS NOT NULL
      WHERE cs.reciente <= $1 OR cs.tipo = 'AJUSTE_SALDO'
-     ORDER BY cs.fecha DESC, cs.orden DESC, cs.created_at DESC, cs.id DESC`,
+     ORDER BY cs.reciente`,
         [MAX_MOVIMIENTOS_SALDO]
     );
     return rows.map(mapMovimientoSaldo);

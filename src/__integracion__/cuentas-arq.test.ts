@@ -61,6 +61,25 @@ describe.skipIf(!url)('Cuentas de Gestik en PostgreSQL local', async () => {
         await expect(registrarMovimientoCuenta({ ...datos, moneda: 'USDC' })).rejects.toThrow();
     });
 
+    it('muestra primero lo último registrado, no lo de fecha más nueva, sin cambiar los saldos', async () => {
+        const manana = new Date(fecha.getTime() + 86_400_000);
+        for (const cuenta of ['CUENTA', 'CAJA_AHORRO', 'ARQ'] as const) {
+            const historial = { CUENTA: getMovimientosCuenta, CAJA_AHORRO: getMovimientosAhorro, ARQ: getMovimientosArq }[cuenta];
+            const conFechaPosterior = randomUUID();
+            const cargadoDespues = randomUUID();
+            const inicial = await saldos();
+            expect(await registrarMovimientoCuenta({ tipo: 'INGRESO', cuenta, monto: 700, fecha: manana, operacionId: conFechaPosterior }))
+                .toEqual({ ok: true });
+            expect(await registrarMovimientoCuenta({ tipo: 'INGRESO', cuenta, monto: 300, fecha, operacionId: cargadoDespues }))
+                .toEqual({ ok: true });
+
+            const movimientos = await historial();
+            expect(movimientos.slice(0, 2).map((m) => [m.id, m.monto])).toEqual([[cargadoDespues, 300], [conFechaPosterior, 700]]);            expect(await historial()).toEqual(movimientos);
+            const clave = { CUENTA: 'mercadoPago', CAJA_AHORRO: 'caja', ARQ: 'arq' }[cuenta];
+            expect(await saldos()).toEqual({ ...inicial, [clave]: inicial[clave as keyof typeof inicial] + 1000 });
+        }
+    });
+
     it('aplica el ciclo de un gasto de $30.000 solamente a ARQ', async () => {
         const inicial = await saldos();
         const datos = { categoria: 'OTRO', descripcion: randomUUID(), monto: 30000, moneda: 'ARS', fecha, origenFondos: 'ARQ' } as const;
