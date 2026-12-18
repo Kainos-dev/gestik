@@ -5,6 +5,7 @@ const nextConfig: NextConfig = {
   reactCompiler: true,
   async redirects() {
     return [
+      { source: '/finanzas', destination: '/dashboard', permanent: false },
       { source: '/clientes', destination: '/clients', permanent: false },
       { source: '/servicios', destination: '/services', permanent: false },
     ];

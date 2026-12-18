@@ -4,6 +4,9 @@ import "./globals.css";
 import { Providers } from "./providers";
 
 import { Inter } from "next/font/google";
+import { headers } from "next/headers";
+import { esCelular } from "@/lib/dispositivo";
+import { INGRESO_CELULAR } from "@/lib/ingreso-celular";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -20,16 +23,23 @@ export const viewport: Viewport = {
   interactiveWidget: "resizes-content",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const celular = esCelular(await headers());
+
   return (
     <html
       lang="es-AR"
       className={``}
     >
+      {celular && (
+        <head>
+          <script dangerouslySetInnerHTML={{ __html: INGRESO_CELULAR }} />
+        </head>
+      )}
       <body className={`${inter.className} min-h-full flex flex-col`}>
         <Providers>{children}</Providers>
       </body>
