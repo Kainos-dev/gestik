@@ -1,7 +1,8 @@
 // src/app/login/actions.ts
 'use server';
 
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
+import { esCelular } from '@/lib/dispositivo';
 import { redirect } from 'next/navigation';
 import { createSessionToken, verifyPin, SESSION_COOKIE } from '@/lib/session';
 
@@ -31,7 +32,7 @@ export async function iniciarSesion(_prevState: { error?: string } | undefined, 
         maxAge: 60 * 60 * 24 * 30,
     });
 
-    redirect('/dashboard');
+    redirect(esCelular(await headers()) ? '/panel' : '/dashboard');
 }
 
 export async function cerrarSesion() {

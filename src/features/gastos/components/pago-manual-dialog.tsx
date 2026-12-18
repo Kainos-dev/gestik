@@ -21,6 +21,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { hoyEnArgentina } from '@/features/services/calendario';
 import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { formatCurrency } from '@/lib/moneda';
+import { confirmarSi } from '@/lib/confirmar';
+import { crearCandado } from '@/lib/candado';
+import { importeOnull } from '@/lib/importe';
 import { formatDate } from '@/lib/utils';
 import { descartarVencimiento, registrarPagoManual } from '../actions';
 import { ORIGENES_FONDOS } from '../schema';
@@ -63,15 +66,22 @@ export function PagoManualButton({
                     </DialogDescription>
                 </DialogHeader>
                 {/* Se desmonta al cerrar: cada vez arranca con los datos del vencimiento. */}
-                <Contenido {...props} onListo={() => setOpen(false)} />
+                <PagoManualForm {...props} onListo={() => setOpen(false)} />
             </DialogContent>
         </Dialog>
     );
 }
 
-function Contenido({ gastoFijoId, origenFondos, pago, onListo }: PagoManualProps & { onListo: () => void }) {
+export function PagoManualForm({
+    gastoFijoId,
+    origenFondos,
+    pago,
+    onListo,
+    confirmar,
+}: Omit<PagoManualProps, 'nombre' | 'cuotas'> & { onListo: () => void; confirmar?: boolean }) {
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
+    const [candado] = useState(crearCandado); // contra el doble toque
     const hoy = hoyEnArgentina();
     const [monto, setMonto] = useState('');
     const [fecha, setFecha] = useState(new Date(`${hoy}T00:00:00Z`));
@@ -82,6 +92,7 @@ function Contenido({ gastoFijoId, origenFondos, pago, onListo }: PagoManualProps
     const sePuedeDescartar = pago.numeroCuota === null && pago.vencimiento <= hoy;
 
     function ejecutar(accion: () => Promise<ResultadoGastoFijo>, mensaje: string) {
+        if (!candado.tomar()) return;
         startTransition(async () => {
             try {
                 const resultado = await accion();
@@ -96,6 +107,8 @@ function Contenido({ gastoFijoId, origenFondos, pago, onListo }: PagoManualProps
             } catch (error) {
                 toast.error('Ocurrió un error. Revisá si el pago quedó registrado antes de volver a intentar.');
                 console.error(error);
+            } finally {
+                candado.soltar();
             }
         });
     }
@@ -138,6 +151,9 @@ function Contenido({ gastoFijoId, origenFondos, pago, onListo }: PagoManualProps
             className="space-y-4"
             onSubmit={(e) => {
                 e.preventDefault();
+                if (isPending || candado.ocupado()) return;
+                const importe = formatCurrency(importeOnull(monto) ?? 0, pago.moneda);
+                if (!confirmarSi(confirmar, `¿Registrar el pago de ${importe} desde ${ORIGEN_FONDOS_LABELS[cuenta]}?`)) return;
                 ejecutar(
                     () =>
                         registrarPagoManual({

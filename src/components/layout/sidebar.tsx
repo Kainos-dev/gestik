@@ -5,7 +5,7 @@ import type { ReactNode } from 'react';
 import Link, { useLinkStatus } from 'next/link';
 import { createPortal } from 'react-dom';
 import { usePathname } from 'next/navigation';
-import { Bell, LayoutDashboard, Users, CreditCard, Receipt, TrendingUp } from 'lucide-react';
+import { Bell, LayoutDashboard, Users, CreditCard, Receipt, TrendingUp, Smartphone } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useMobileNav } from './mobile-nav-context';
 
@@ -17,6 +17,9 @@ const NAV_ITEMS = [
     { href: '/gestion', label: 'Gestión General', icon: TrendingUp },
     { href: '/avisos', label: 'Avisos', icon: Bell },
 ];
+
+// Sólo en celulares, y primero.
+const PANEL_MOVIL = { href: '/panel', label: 'Panel Móvil', icon: Smartphone };
 
 // Barra fina arriba de todo desde que se toca una sección hasta que llega su
 // contenido. Reemplaza a un loading.tsx a propósito: React demora unos 300 ms en
@@ -36,7 +39,7 @@ function BarraDeCarga() {
     );
 }
 
-export function Sidebar({ contadorAvisos }: { contadorAvisos: ReactNode }) {
+export function Sidebar({ contadorAvisos, celular }: { contadorAvisos: ReactNode; celular: boolean }) {
     const pathname = usePathname();
     const { open, close } = useMobileNav();
 
@@ -52,7 +55,7 @@ export function Sidebar({ contadorAvisos }: { contadorAvisos: ReactNode }) {
                     // En mobile: panel fijo que entra/sale deslizando desde la
                     // izquierda (drawer). Desde "md" para arriba: vuelve a ser
                     // parte del flujo normal, siempre visible, como antes.
-                    'fixed inset-y-0 left-0 z-50 w-60 shrink-0 border-r bg-background flex flex-col transition-transform duration-200 md:static md:translate-x-0',
+                    'fixed inset-y-0 left-0 z-50 pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] w-60 shrink-0 border-r bg-background flex flex-col transition-transform duration-200 md:static md:translate-x-0',
                     open ? 'translate-x-0' : '-translate-x-full'
                 )}
             >
@@ -61,7 +64,7 @@ export function Sidebar({ contadorAvisos }: { contadorAvisos: ReactNode }) {
                 </div>
 
                 <nav className="flex-1 p-3 space-y-1">
-                    {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+                    {(celular ? [PANEL_MOVIL, ...NAV_ITEMS] : NAV_ITEMS).map(({ href, label, icon: Icon }) => {
                         const active = pathname === href || pathname.startsWith(href + '/');
                         return (
                             <Link

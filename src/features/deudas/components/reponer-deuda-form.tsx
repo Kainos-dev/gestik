@@ -3,7 +3,9 @@
 
 import { useForm, Controller, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useTransition } from 'react';
+import { useState, useTransition } from 'react';
+import { confirmarSi } from '@/lib/confirmar';
+import { crearCandado } from '@/lib/candado';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
@@ -34,8 +36,17 @@ import { ORIGENES_FONDOS } from '@/features/gastos/schema';
 import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { DatePicker } from '@/components/shared/date-picker';
 
-export function ReponerDeudaForm({ deuda, onSuccess }: { deuda: Deuda; onSuccess?: () => void }) {
+export function ReponerDeudaForm({
+    deuda,
+    onSuccess,
+    confirmar,
+}: {
+    deuda: Deuda;
+    onSuccess?: () => void;
+    confirmar?: boolean;
+}) {
     const router = useRouter();
+    const [candado] = useState(crearCandado); // contra el doble toque
     const [isPending, startTransition] = useTransition();
 
     const {
@@ -86,6 +97,10 @@ export function ReponerDeudaForm({ deuda, onSuccess }: { deuda: Deuda; onSuccess
     const pendiente = Math.max(0, Math.round((deuda.montoTotal - deuda.montoRepuesto) * 100) / 100);
 
     function onSubmit(data: ReposicionDeudaInput) {
+        
+        const importe = formatCurrency(importeOnull(data.montoPagado) ?? 0, data.monedaPago);
+        if (!candado.tomar()) return;
+        if (!confirmarSi(confirmar, `¿Reponer ${importe} desde ${ORIGEN_FONDOS_LABELS[data.origenFondos ?? 'CUENTA']}?`)) return candado.soltar();
         startTransition(async () => {
             try {
                 const resultado = await reponerDeuda(deuda.id, data);
@@ -105,6 +120,8 @@ export function ReponerDeudaForm({ deuda, onSuccess }: { deuda: Deuda; onSuccess
             } catch (error) {
                 toast.error('Ocurrió un error al registrar la reposición');
                 console.error(error);
+            } finally {
+                candado.soltar();
             }
         });
     }

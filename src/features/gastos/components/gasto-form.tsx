@@ -4,6 +4,9 @@
 import { useForm, useWatch, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useState, useTransition } from 'react';
+import { confirmarSi } from '@/lib/confirmar';
+import { crearCandado } from '@/lib/candado';
+import { Opcionales } from '@/components/shared/opcionales';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 
@@ -24,7 +27,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { CATEGORIA_GASTO_LABELS, ORIGEN_FONDOS_LABELS } from '@/lib/constants';
-import { MONEDAS } from '@/lib/moneda';
+import { MONEDAS, formatCurrency } from '@/lib/moneda';
 import { formatDate } from '@/lib/utils';
 import { parsearImporte } from '@/lib/importe';
 import { DatePicker } from '@/components/shared/date-picker';
@@ -38,10 +41,12 @@ function parsearImporteTexto(monto: unknown): string {
 interface GastoFormProps {
     gasto?: Gasto; // si viene, es edición
     onSuccess?: () => void;
+    compacto?: boolean; // Panel Móvil: importe vacío, confirma y pliega las notas
 }
 
-export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
+export function GastoForm({ gasto, onSuccess, compacto }: GastoFormProps) {
     const router = useRouter();
+    const [candado] = useState(crearCandado); // contra el doble toque
     const [isPending, startTransition] = useTransition();
     const esEdicion = Boolean(gasto);
     // Pago manual pendiente al que se parece el gasto, y con qué datos se avisó.
@@ -63,7 +68,7 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
             origenFondos: gasto?.origenFondos ?? undefined,
             categoria: gasto?.categoria ?? 'OTRO',
             descripcion: gasto?.descripcion ?? '',
-            monto: gasto?.monto ?? 0,
+            monto: gasto?.monto ?? (compacto ? '' : 0),
             moneda: gasto?.moneda ?? 'ARS',
             fecha: gasto?.fecha ?? new Date(),
             notas: gasto?.notas ?? '',
@@ -77,6 +82,10 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
 
     function onSubmit(data: GastoInput) {
         const clave = claveDe(data);
+        
+        const importe = formatCurrency(Number(parsearImporteTexto(data.monto)), data.moneda);
+        if (!candado.tomar()) return;
+        if (!confirmarSi(compacto, `¿Registrar el gasto "${data.descripcion}" de ${importe} desde ${ORIGEN_FONDOS_LABELS[data.origenFondos]}?`)) return candado.soltar();
         startTransition(async () => {
             try {
                 if (esEdicion && gasto) {
@@ -104,6 +113,8 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
             } catch (error) {
                 toast.error('Ocurrió un error al guardar el gasto');
                 console.error(error);
+            } finally {
+                candado.soltar();
             }
         });
     }
@@ -206,10 +217,12 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
                 {errors.fecha && <p className="text-sm text-red-600">{errors.fecha.message}</p>}
             </div>
 
-            <div className="space-y-1.5">
-                <Label htmlFor="notas">Notas</Label>
-                <Textarea id="notas" rows={3} {...register('notas')} />
-            </div>
+            <Opcionales plegados={compacto}>
+                <div className="space-y-1.5">
+                    <Label htmlFor="notas">Notas</Label>
+                    <Textarea id="notas" rows={3} {...register('notas')} />
+                </div>
+            </Opcionales>
 
             {parecidoVigente && (
                 <div role="alert" className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm">

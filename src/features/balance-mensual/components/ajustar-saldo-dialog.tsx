@@ -9,6 +9,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { parsearImporte } from '@/lib/importe';
+import { confirmarSi } from '@/lib/confirmar';
+import { crearCandado } from '@/lib/candado';
 import { ajustarSaldo } from '../ajustar-saldo';
 
 const CUENTAS = { CUENTA: 'Mercado Pago', CAJA_AHORRO: 'Efectivo', ARQ: 'ARQ' };
@@ -30,15 +32,15 @@ export function AjustarSaldoDialog({ cuenta, ars, usdc }: { cuenta: Cuenta; ars:
                     <DialogDescription>{CUENTAS[cuenta]}</DialogDescription>
                 </DialogHeader>
                 {open && operacionId && ars !== null && (
-                    <Formulario cuenta={cuenta} ars={ars} usdc={usdc} operacionId={operacionId} onListo={() => setOpen(false)} />
+                    <AjustarSaldoForm cuenta={cuenta} ars={ars} usdc={usdc} operacionId={operacionId} onListo={() => setOpen(false)} />
                 )}
             </DialogContent>
         </Dialog>
     );
 }
 
-function Formulario({ cuenta, ars, usdc, operacionId, onListo }: {
-    cuenta: Cuenta; ars: number; usdc?: number; operacionId: string; onListo: () => void;
+export function AjustarSaldoForm({ cuenta, ars, usdc, operacionId, onListo, confirmar }: {
+    cuenta: Cuenta; ars: number; usdc?: number; operacionId: string; onListo: () => void; confirmar?: boolean;
 }) {
     const router = useRouter();
     const [moneda, setMoneda] = useState<Moneda>('ARS');
@@ -47,6 +49,7 @@ function Formulario({ cuenta, ars, usdc, operacionId, onListo }: {
     const [motivo, setMotivo] = useState('');
     const [error, setError] = useState('');
     const [pendiente, iniciar] = useTransition();
+    const [candado] = useState(crearCandado); // contra el doble toque
     const saldoVisto = saldos[moneda];
     const decimales = moneda === 'USDC' ? 6 : 2;
     const mostrar = new Intl.NumberFormat('es-AR', { maximumFractionDigits: decimales });
@@ -57,6 +60,8 @@ function Formulario({ cuenta, ars, usdc, operacionId, onListo }: {
         <form className="space-y-4" onSubmit={(event) => {
             event.preventDefault();
             if (pendiente || !objetivo.ok || motivo.trim().length < 3) return;
+            if (!candado.tomar()) return;
+            if (!confirmarSi(confirmar, `¿Ajustar ${CUENTAS[cuenta]} a ${mostrar.format(objetivo.valor)} ${moneda}?`)) return candado.soltar();
             iniciar(async () => {
                 try {
                     const resultado = await ajustarSaldo({ cuenta, moneda, saldoVisto, saldoReal, motivo, operacionId });
@@ -76,6 +81,8 @@ function Formulario({ cuenta, ars, usdc, operacionId, onListo }: {
                     }
                 } catch {
                     setError('No se pudo confirmar el ajuste. Probá de nuevo.');
+                } finally {
+                    candado.soltar();
                 }
             });
         }}>

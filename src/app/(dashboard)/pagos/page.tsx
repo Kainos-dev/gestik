@@ -6,14 +6,11 @@ import { getClientes } from '@/features/clients/queries';
 import { getCargosDelRequest } from '@/features/cargos/queries';
 import { getServiciosDelRequest } from '@/features/services/queries';
 import { cobrosProgramados } from '@/features/avisos/motor';
-import { sumarDias } from '@/features/gastos/vencimientos';
 import { hoyEnArgentina } from '@/features/services/calendario';
 import { PagosRecibidosPanel } from '@/features/pagos/components/pagos-recibidos-panel';
 import { CargosTable } from '@/features/cargos/components/cargos-table';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
-// Cuánto hacia adelante se muestran los cobros programados (unos tres meses).
-const DIAS_PROGRAMADOS = 92;
 
 export default async function PagosPage() {
     const [pagos, anulados, clientes, cargos, servicios] = await Promise.all([
@@ -23,7 +20,7 @@ export default async function PagosPage() {
         getCargosDelRequest(),
         getServiciosDelRequest(),
     ]);
-    const programados = cobrosProgramados(cargos, servicios, sumarDias(hoyEnArgentina(), DIAS_PROGRAMADOS));
+    const programados = cobrosProgramados(cargos, servicios, hoyEnArgentina());
 
     return (
         <div className="space-y-4">

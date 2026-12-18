@@ -11,6 +11,8 @@ import { ArrowLeftRight, Minus, Plus } from 'lucide-react';
 import { CUENTAS_MANUALES, MovimientoCuentaSchema, MovimientoCuentaInput } from '../schema';
 import { registrarMovimientoCuenta } from '../actions';
 import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
+import { confirmarSi } from '@/lib/confirmar';
+import { crearCandado } from '@/lib/candado';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -37,12 +39,14 @@ const TEXTOS = {
 
 const selectClassName = 'h-9 w-full rounded-md border bg-background px-2 text-sm';
 
-function MovimientoCuentaForm({
+export function MovimientoCuentaForm({
     tipo,
     cuenta,
     operacionId,
     onSuccess,
+    confirmar,
 }: {
+    confirmar?: boolean;
     tipo: TipoMovimientoManual;
     cuenta: CuentaManual;
     operacionId: string;
@@ -51,6 +55,7 @@ function MovimientoCuentaForm({
     const textos = TEXTOS[tipo];
     const router = useRouter();
     const [isPending, startTransition] = useTransition();
+    const [candado] = useState(crearCandado); // contra el doble toque
 
     const {
         register,
@@ -65,6 +70,11 @@ function MovimientoCuentaForm({
     const moneda = useWatch({ control, name: 'moneda' });
 
     function onSubmit(data: MovimientoCuentaInput) {
+        if (isPending) return;
+        const unidad = data.moneda === 'USDC' ? 'USDC' : 'ARS';
+        const destino = data.destino ? ` a ${ORIGEN_FONDOS_LABELS[data.destino]}` : '';
+        if (!candado.tomar()) return;
+        if (!confirmarSi(confirmar, `¿${textos.boton} ${data.monto} ${unidad} · ${ORIGEN_FONDOS_LABELS[cuenta]}${destino}?`)) return candado.soltar();
         startTransition(async () => {
             try {
                 const resultado = await registrarMovimientoCuenta({ ...data, operacionId });
@@ -78,6 +88,8 @@ function MovimientoCuentaForm({
             } catch (error) {
                 toast.error('Ocurrió un error al guardar el movimiento');
                 console.error(error);
+            } finally {
+                candado.soltar();
             }
         });
     }

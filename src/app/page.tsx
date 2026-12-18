@@ -1,6 +1,7 @@
-// src/app/page.tsx
+import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { esCelular } from '@/lib/dispositivo';
 
-export default function RootPage() {
-  redirect('/dashboard');
+export default async function RootPage() {
+  redirect(esCelular(await headers()) ? '/panel' : '/dashboard');
 }

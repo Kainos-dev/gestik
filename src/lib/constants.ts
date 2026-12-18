@@ -6,7 +6,7 @@ export const ESTADO_STYLES: Record<
   // Cobros programados (todavía sin cargo)
   PROGRAMADO: {
     label: "Programado",
-    className: "bg-blue-100 text-blue-700 border-blue-200",
+    className: "border-dashed text-muted-foreground",
   },
   ANTICIPO_PARCIAL: {
     label: "Anticipo Parcial",

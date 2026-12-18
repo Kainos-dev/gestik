@@ -4,11 +4,14 @@
 import { useForm, Controller } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useTransition, useEffect, useState } from 'react';
+import { confirmarSi } from '@/lib/confirmar';
+import { crearCandado } from '@/lib/candado';
 import { toast } from 'sonner';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
 
+import { Opcionales } from '@/components/shared/opcionales';
 import { PagoSchema, PagoInput, METODOS_PAGO } from '../schema';
 import { crearPago, editarPago } from '../actions';
 import { calcularEquivalenteUsd, calcularMontoAcreditado, calcularSaldoRestante, usaCotizacionAutomatica } from '../services';
@@ -56,6 +59,8 @@ interface PagoFormProps {
     servicioIdFijo?: string; // cuando se registra desde un cargo puntual
     montoProgramado?: number; // lo que falta de un cobro que todavía no tiene cargo
     onSuccess?: () => void;
+    montoSugerido?: number; // lo que falta del cargo elegido (Panel Móvil)
+    compacto?: boolean; // Panel Móvil: confirma y deja lo opcional plegado
 }
 
 export function PagoForm({
@@ -66,8 +71,11 @@ export function PagoForm({
     servicioIdFijo,
     montoProgramado,
     onSuccess,
+    montoSugerido,
+    compacto,
 }: PagoFormProps) {
     const router = useRouter();
+    const [candado] = useState(crearCandado); // contra el doble toque
     const [isPending, startTransition] = useTransition();
     const esEdicion = Boolean(pago);
     const [servicios, setServicios] = useState<ServicioOption[]>([]);
@@ -196,6 +204,9 @@ export function PagoForm({
         // Con cotización automática no se manda ningún tipo de cambio: lo decide el servidor.
         const datos: PagoInput = { ...data, tipoCambio: tipoCambioManual ? data.tipoCambio : undefined };
 
+        
+        if (!candado.tomar()) return;
+        if (!confirmarSi(compacto, `¿Registrar un ingreso de ${formatCurrency(importeOnull(datos.montoPagado) ?? 0, datos.monedaPago)} en ${ORIGEN_FONDOS_LABELS[datos.cuentaDestino ?? 'CUENTA']}?`)) return candado.soltar();
         startTransition(async () => {
             try {
                 const resultado = esEdicion && pago ? await editarPago(pago.id, datos) : await crearPago(datos);
@@ -216,6 +227,8 @@ export function PagoForm({
             } catch (error) {
                 toast.error('Ocurrió un error al guardar el ingreso');
                 console.error(error);
+            } finally {
+                candado.soltar();
             }
         });
     }
@@ -307,7 +320,15 @@ export function PagoForm({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                     <Label htmlFor="montoPagado">Monto recibido *</Label>
-                    {!esEdicion && servicioElegido && servicioElegido.saldo_pendiente > 0 && (
+                    {montoSugerido !== undefined && servicioElegido && (
+                        <Button type="button" variant="outline" size="sm" onClick={() => {
+                            setValue('monedaPago', servicioElegido.moneda);
+                            setValue('montoPagado', montoSugerido, { shouldValidate: true, shouldDirty: true });
+                        }}>
+                            Completar Total Pendiente ({servicioElegido.moneda})
+                        </Button>
+                    )}
+                    {montoSugerido === undefined && !esEdicion && servicioElegido && servicioElegido.saldo_pendiente > 0 && (
                         <Button type="button" variant="outline" size="sm" onClick={() => {
                             setValue('monedaPago', servicioElegido.moneda);
                             setValue('montoPagado', servicioElegido.saldo_pendiente, { shouldValidate: true, shouldDirty: true });
@@ -315,7 +336,7 @@ export function PagoForm({
                             Completar Total Pendiente ({servicioElegido.moneda})
                         </Button>
                     )}
-                    {!esEdicion && servicioElegido && servicioElegido.saldo_pendiente === 0 && montoProgramado ? (
+                    {montoSugerido === undefined && !esEdicion && servicioElegido && servicioElegido.saldo_pendiente === 0 && montoProgramado ? (
                         <Button type="button" variant="outline" size="sm" onClick={() => {
                             setValue('monedaPago', servicioElegido.moneda);
                             setValue('montoPagado', montoProgramado, { shouldValidate: true, shouldDirty: true });
@@ -466,6 +487,7 @@ export function PagoForm({
                 )}
             </div>
 
+            <Opcionales plegados={compacto}>
             <div className="space-y-1.5">
                 <Label htmlFor="metodoPago">Método de pago *</Label>
                 <Controller
@@ -501,6 +523,7 @@ export function PagoForm({
                 <Label htmlFor="notas">Notas</Label>
                 <Textarea id="notas" rows={3} {...register('notas')} />
             </div>
+            </Opcionales>
 
             <Button type="submit" disabled={isPending || sinCotizacion} className="w-full">
                 {isPending ? 'Guardando...' : esEdicion ? 'Guardar cambios' : 'Registrar ingreso'}

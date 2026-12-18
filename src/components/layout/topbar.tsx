@@ -10,7 +10,7 @@ export function Topbar() {
     const { toggle } = useMobileNav();
 
     return (
-        <header className="h-16 shrink-0 border-b bg-background flex items-center px-4 sm:px-6">
+        <header className="h-14 md:h-16 shrink-0 border-b bg-background flex items-center px-4 sm:px-6">
             <Button variant="ghost" size="icon" className="md:hidden" onClick={toggle} aria-label="Abrir menú">
                 <Menu className="h-5 w-5" />
             </Button>

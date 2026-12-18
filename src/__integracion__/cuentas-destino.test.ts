@@ -260,8 +260,8 @@ describe.skipIf(!url)('ARQ, cuentas de destino y cobros programados en PostgreSQ
         expect(await cuentas()).toEqual({ ...antes, mp: masCentavos(antes.mp + 700) });
     });
 
-    const delCliente = async (clienteId: string, hasta = '2027-06-10') =>
-        cobrosProgramados(await getCargos(), await getServicios(), hasta).filter((c) => c.clienteId === clienteId);
+    const delCliente = async (clienteId: string, hoy = HOY) =>
+        cobrosProgramados(await getCargos(), await getServicios(), hoy).filter((c) => c.clienteId === clienteId);
     const cargosDe = async (servicioId: string) =>
         (await pool.query(
             `SELECT to_char(periodo AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS periodo,
@@ -310,14 +310,32 @@ describe.skipIf(!url)('ARQ, cuentas de destino y cobros programados en PostgreSQ
         ]);
         const cargo = (await getCargos()).find((c) => c.servicioId === s.id && c.montoCubierto === 180)!;
         expect(cargo.cobraAlFinalizar).toBe(true);
-        expect((await delCliente(clienteId))[0]).toMatchObject({ vencimiento: '2027-05-15', saldo: 420 });
+        expect((await delCliente(clienteId, '2027-04-15'))[0]).toMatchObject({ vencimiento: '2027-05-15', saldo: 420 });
     });
 
-    it('muestra los próximos cobros sin crear cargos, hasta la finalización', async () => {
+    it('con un cargo vencido muestra además el siguiente, y un adelanto no se duplica al llegar el cron', async () => {
+        const clienteId = await cliente();
+        const s = await servicioNuevo(clienteId);
+        expect((await delCliente(clienteId)).map((c) => [c.vencimiento, c.saldo])).toEqual([['2027-03-15', 420]]);
+        // Cubre el cargo de febrero, todo marzo y 100 de abril.
+        expect((await crearPago(ingreso(clienteId, 940, { servicioId: s.id }))).ok).toBe(true);
+        expect((await delCliente(clienteId)).map((c) => [c.vencimiento, c.saldo]))
+            .toEqual([['2027-03-15', 0], ['2027-04-15', 320]]);
+        vi.setSystemTime(new Date('2027-03-15T12:00:00Z'));
+        await renovarServiciosVencidos();
+        await renovarServiciosVencidos();
+        expect(await cargosDe(s.id)).toHaveLength(2);
+        expect((await getCargos()).filter((c) => c.servicioId === s.id).map((c) => c.montoCubierto).sort())
+            .toEqual([420, 420]);
+        expect((await delCliente(clienteId, '2027-03-15')).map((c) => [c.vencimiento, c.saldo])).toEqual([['2027-04-15', 320]]);
+    });
+
+    it('muestra el próximo cobro sin crear cargos, hasta la finalización', async () => {
         const clienteId = await cliente();
         const s = await servicioNuevo(clienteId, { fechaFin: '2027-04-30' });
         const antes = await cargosDe(s.id);
-        expect((await delCliente(clienteId)).map((c) => c.vencimiento)).toEqual(['2027-03-15', '2027-04-15']);
+        expect((await delCliente(clienteId)).map((c) => c.vencimiento)).toEqual(['2027-03-15']);
+        expect((await delCliente(clienteId, '2027-05-01')).map((c) => c.vencimiento)).toEqual(['2027-03-15', '2027-04-15']);
         expect(await cargosDe(s.id)).toEqual(antes);
     });
 });
