@@ -27,9 +27,13 @@ import { getGastosFijos } from './queries';
 import { GastoPosterior, OrigenFondos, ResultadoGastoFijo } from './types';
 import { pagosPendientes, sumarDias } from './vencimientos';
 import { refrescarAvisos } from '@/features/avisos/refrescar';
-import { repartirPagoArq, usdcDisponibles } from '@/features/balance-mensual/arq';
-import { getMovimientosPorDia } from '@/features/balance-mensual/queries';
-import { leerCotizacionArqDelDia, obtenerCotizacionCripto } from '@/lib/cotizacion-cripto';
+import {
+    SIN_COTIZACION_ARQ,
+    columnasDeConversion,
+    conversionDeArq,
+    esSinCotizacionArq,
+} from '@/features/balance-mensual/conversion';
+import { obtenerCotizacionCripto } from '@/lib/cotizacion-cripto';
 import { estadoEfectivo, hoyEnArgentina, seReactiva } from '@/features/services/calendario';
 import { guardarReactivacion, insertarPeriodo, leerPeriodos } from '@/features/vigencia/db';
 import {
@@ -446,30 +450,6 @@ function datosDelPago({ fila }: GastoFijoBloqueado, pago: Date) {
     return { numero, monto };
 }
 
-const SIN_COTIZACION_ARQ =
-    'No hay una cotización cripto reciente para calcular cuántos pesos convierte ARQ: no se registró ni se descontó nada. Probá de nuevo más tarde.';
-
-// De qué saldos de ARQ sale un pago en dólares: los USDC que haya y, sólo por lo
-// que falte, pesos a la cotización cripto venta (el orden es una regla
-// provisional, ver repartirPagoArq). Es una estimación (Gestik no ve
-// los movimientos de ARQ) y no registra ninguna compra de USDC. null = no hay
-// nada que convertir. El bloqueo hace que dos débitos simultáneos no cuenten
-// con los mismos USDC. Tira si hay que convertir y no hay cotización.
-async function conversionDeArq(
-    client: PoolClient,
-    pago: { monto: number; moneda: Moneda; fecha: Date; origenFondos: OrigenFondos }
-) {
-    if (pago.origenFondos !== 'ARQ' || pago.moneda !== 'USD') return null;
-    await client.query(`SELECT pg_advisory_xact_lock(hashtext('gestik:arq'))`);
-    const dia = dateToSqlDateString(pago.fecha);
-    const usdc = usdcDisponibles((await getMovimientosPorDia('ARQ', client)) ?? [], dia);
-    if (usdc >= pago.monto) return null;
-    const cotizacion = await leerCotizacionArqDelDia(client, dia);
-    if (!cotizacion) throw new Error(SIN_COTIZACION_ARQ);
-    const reparto = repartirPagoArq(pago.monto, usdc, cotizacion.venta);
-    return reparto && { ...reparto, cotizacion };
-}
-
 // El único lugar que inserta el gasto de un gasto fijo: lo usan el cron (débito
 // automático) y el registro de un pago manual.
 async function insertarGastoDelFijo(
@@ -485,7 +465,8 @@ async function insertarGastoDelFijo(
     }
 ) {
     const { numero } = pago;
-    const conversion = await conversionDeArq(client, pago);
+    const conversion =
+        pago.origenFondos === 'ARQ' && pago.moneda === 'USD' ? await conversionDeArq(client, pago) : null;
     await client.query(
         `INSERT INTO gastos (gasto_fijo_id, categoria, descripcion, monto, moneda, fecha, origen_fondos, numero_cuota,
                              vencimiento_id, arq_usdc, arq_ars, arq_cotizacion, arq_cotizacion_at)
@@ -500,10 +481,7 @@ async function insertarGastoDelFijo(
             pago.origenFondos,
             numero,
             pago.vencimientoId,
-            conversion?.usdc ?? null,
-            conversion?.ars ?? null,
-            conversion?.cotizacion.venta ?? null,
-            conversion?.cotizacion.actualizadaAt ?? null,
+            ...columnasDeConversion(conversion),
         ]
     );
 }
@@ -621,7 +599,7 @@ export async function registrarPagoManual(data: PagoManualInput): Promise<Result
         }
         if (pendiente.descartado) return { ok: false, error: 'Ese vencimiento se descartó.' };
         if (origenFondos === 'CAJA_AHORRO' && pendiente.moneda !== 'ARS') {
-            return { ok: false, error: 'La Caja de Ahorro solo admite gastos en pesos.' };
+            return { ok: false, error: 'Efectivo solo admite gastos en pesos.' };
         }
 
         await insertarGastoDelFijo(client, bloqueado, {
@@ -639,7 +617,7 @@ export async function registrarPagoManual(data: PagoManualInput): Promise<Result
     try {
         pago = await registrar();
     } catch (error) {
-        if (!(error instanceof Error) || error.message !== SIN_COTIZACION_ARQ) throw error;
+        if (!esSinCotizacionArq(error)) throw error;
         return { ok: false, error: SIN_COTIZACION_ARQ };
     }
     if (pago.ok) revalidarGastos();
@@ -748,7 +726,7 @@ async function resolverMonedaGasto(gastoFijoId: string | undefined, monedaForm: 
 // acá con la moneda ya resuelta, mismo criterio que el tipoCambio de deudas.
 function validarOrigenFondos(origenFondos: OrigenFondos, moneda: 'ARS' | 'USD') {
     if (origenFondos === 'CAJA_AHORRO' && moneda !== 'ARS') {
-        throw new Error('La caja de ahorro es en pesos: para un gasto en USD elegí Mercado Pago o ARQ');
+        throw new Error('Efectivo se lleva en pesos: para un gasto en USD elegí Mercado Pago o ARQ');
     }
 }
 
@@ -780,7 +758,8 @@ async function pagoManualParecido(gasto: { descripcion: string; monto: number; m
 
 export type ResultadoCrearGasto =
     | { ok: true }
-    | { ok: false; error: string; parecido: { nombre: string; vencimiento: string } };
+    // Sin "parecido", no se pudo registrar.
+    | { ok: false; error: string; parecido?: { nombre: string; vencimiento: string } };
 
 // "confirmado": ya se avisó que se parece a un pago manual pendiente, y no lo es.
 export async function crearGasto(data: GastoInput, confirmado = false): Promise<ResultadoCrearGasto> {
@@ -793,20 +772,38 @@ export async function crearGasto(data: GastoInput, confirmado = false): Promise<
         return { ok: false, error: 'Se parece a un pago manual pendiente.', parecido };
     }
 
-    await pool.query(
-        `INSERT INTO gastos (gasto_fijo_id, categoria, descripcion, monto, moneda, fecha, origen_fondos, notas)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [
-            parsed.gastoFijoId ?? null,
-            parsed.categoria,
-            parsed.descripcion,
-            parsed.monto,
-            moneda,
-            parsed.fecha,
-            parsed.origenFondos,
-            parsed.notas ?? null,
-        ]
-    );
+    const desdeArqEnDolares = parsed.origenFondos === 'ARQ' && moneda === 'USD';
+    // Antes de la transacción: puede consultar la API.
+    if (desdeArqEnDolares) await obtenerCotizacionCripto();
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const conversion = desdeArqEnDolares ? await conversionDeArq(client, parsed) : null;
+        await client.query(
+            `INSERT INTO gastos (gasto_fijo_id, categoria, descripcion, monto, moneda, fecha, origen_fondos, notas,
+                                 arq_usdc, arq_ars, arq_cotizacion, arq_cotizacion_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+            [
+                parsed.gastoFijoId ?? null,
+                parsed.categoria,
+                parsed.descripcion,
+                parsed.monto,
+                moneda,
+                parsed.fecha,
+                parsed.origenFondos,
+                parsed.notas ?? null,
+                ...columnasDeConversion(conversion),
+            ]
+        );
+        await client.query('COMMIT');
+    } catch (error) {
+        await client.query('ROLLBACK');
+        if (!esSinCotizacionArq(error)) throw error;
+        return { ok: false, error: SIN_COTIZACION_ARQ };
+    } finally {
+        client.release();
+    }
 
     revalidarGastos();
     return { ok: true };
@@ -874,27 +871,65 @@ export async function editarGasto(id: string, data: GastoInput) {
     const parsed = GastoSchema.parse(data);
     const moneda = await resolverMonedaGasto(parsed.gastoFijoId, parsed.moneda);
     validarOrigenFondos(parsed.origenFondos, moneda);
+    const haciaArq = parsed.origenFondos === 'ARQ';
+    // Antes de la transacción: puede consultar la API.
+    if (haciaArq) await obtenerCotizacionCripto();
 
-    // Una cuota o un pago manual se pueden corregir (la moneda es la del gasto
-    // fijo), pero siguen siendo del mismo gasto fijo. Los demás no se recalculan.
-    // Si se había convertido en ARQ, conserva la cotización con que se registró:
-    // la diferencia de importe va a los pesos. Si deja de ser un gasto en dólares
-    // de ARQ, ya no hay conversión.
-    const monedaNueva = `(CASE WHEN vencimiento_id IS NULL THEN $5::moneda ELSE moneda END)`;
+    const client = await pool.connect();
+    let resultado: { ok: boolean; error?: string };
+    try {
+        await client.query('BEGIN');
+        resultado = await editarGastoBloqueado(client, id, parsed, moneda);
+        await client.query(resultado.ok ? 'COMMIT' : 'ROLLBACK');
+    } catch (error) {
+        await client.query('ROLLBACK');
+        if (!esSinCotizacionArq(error)) throw error;
+        return { ok: false, error: SIN_COTIZACION_ARQ };
+    } finally {
+        client.release();
+    }
+
+    if (resultado.ok) revalidarGastos();
+    return resultado;
+}
+
+// Una cuota o un pago manual se pueden corregir (la moneda es la del gasto
+// fijo), pero siguen siendo del mismo gasto fijo. Los demás no se recalculan.
+// Si se había convertido en ARQ, conserva la cotización con que se registró: la
+// diferencia de importe va a los pesos. Si deja de ser un gasto en dólares de
+// ARQ, ya no hay conversión. Si no tenía y la edición lo vuelve un pago en
+// dólares de ARQ (o le sube el importe), se reparte como uno nuevo.
+async function editarGastoBloqueado(
+    client: PoolClient,
+    id: string,
+    parsed: z.output<typeof GastoSchema>,
+    monedaPedida: Moneda
+): Promise<{ ok: boolean; error?: string }> {
+    const { rows: [actual] } = await client.query(
+        `SELECT moneda, monto, origen_fondos, fecha, arq_ars, vencimiento_id, numero_cuota, gasto_fijo_id
+         FROM gastos WHERE id = $1 FOR UPDATE`,
+        [id]
+    );
+    if (!actual) return { ok: false, error: 'El gasto ya no está vigente.' };
+    const atado = actual.numero_cuota !== null || actual.vencimiento_id !== null;
+    if (atado && actual.gasto_fijo_id !== (parsed.gastoFijoId ?? null)) {
+        return { ok: false, error: 'Es una cuota o un pago manual: no se puede pasar a otro gasto fijo.' };
+    }
+    // Un pago manual conserva la moneda de su vencimiento.
+    const moneda: Moneda = actual.vencimiento_id === null ? monedaPedida : actual.moneda;
+
+    // La conversión que ya tenía sigue, con su cotización.
     const pesosNuevos = 'ROUND(($4::numeric - LEAST(arq_usdc, $4::numeric)) * arq_cotizacion, 2)';
-    const sigueConvirtiendo = `(arq_ars IS NOT NULL AND $7::origen_fondos = 'ARQ' AND ${monedaNueva} = 'USD' AND ${pesosNuevos} > 0)`;
-    const { rowCount } = await pool.query(
+    const sigue = `(arq_ars IS NOT NULL AND $7::origen_fondos = 'ARQ' AND $5::moneda = 'USD' AND ${pesosNuevos} > 0)`;
+    await client.query(
         `UPDATE gastos
-     SET gasto_fijo_id = $1, categoria = $2, descripcion = $3, monto = $4::numeric,
-         -- Un pago manual conserva la moneda de su vencimiento.
-         moneda = ${monedaNueva}, fecha = $6,
-         origen_fondos = $7, notas = $8, updated_at = now(),
-         arq_usdc = CASE WHEN ${sigueConvirtiendo} THEN LEAST(arq_usdc, $4::numeric) END,
-         arq_ars = CASE WHEN ${sigueConvirtiendo} THEN ${pesosNuevos} END,
-         arq_cotizacion = CASE WHEN ${sigueConvirtiendo} THEN arq_cotizacion END,
-         arq_cotizacion_at = CASE WHEN ${sigueConvirtiendo} THEN arq_cotizacion_at END
-     WHERE id = $9
-       AND ((numero_cuota IS NULL AND vencimiento_id IS NULL) OR gasto_fijo_id IS NOT DISTINCT FROM $1)`,
+         SET gasto_fijo_id = $1, categoria = $2, descripcion = $3, monto = $4::numeric, moneda = $5::moneda, fecha = $6,
+             origen_fondos = $7, notas = $8, updated_at = now(),
+             arq_usdc = CASE WHEN ${sigue} THEN LEAST(arq_usdc, $4::numeric) END,
+             arq_ars = CASE WHEN ${sigue} THEN ${pesosNuevos} END,
+             arq_cotizacion = CASE WHEN ${sigue} THEN arq_cotizacion END,
+             arq_cotizacion_at = CASE WHEN ${sigue} THEN arq_cotizacion_at END
+         WHERE id = $9`,
         [
             parsed.gastoFijoId ?? null,
             parsed.categoria,
@@ -908,17 +943,23 @@ export async function editarGasto(id: string, data: GastoInput) {
         ]
     );
 
-    if (!rowCount) {
-        const { rowCount: existe } = await pool.query('SELECT 1 FROM gastos WHERE id = $1', [id]);
-        return {
-            ok: false,
-            error: existe
-                ? 'Es una cuota o un pago manual: no se puede pasar a otro gasto fijo.'
-                : 'El gasto ya no está vigente.',
-        };
+    const esPagoDeArq = parsed.origenFondos === 'ARQ' && moneda === 'USD';
+    const cambiaLoQueSale =
+        actual.origen_fondos !== 'ARQ' ||
+        actual.moneda !== 'USD' ||
+        parsed.monto > Number(actual.monto) ||
+        dateToSqlDateString(parsed.fecha) !== dateToSqlDateString(actual.fecha);
+    if (actual.arq_ars === null && esPagoDeArq && cambiaLoQueSale) {
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext('gestik:arq'))`);
+        // Fuera de ARQ mientras se cuentan los USDC, para no contar el propio gasto.
+        await client.query('UPDATE gastos SET origen_fondos = NULL WHERE id = $1', [id]);
+        const conversion = await conversionDeArq(client, parsed);
+        await client.query(
+            `UPDATE gastos SET origen_fondos = 'ARQ', arq_usdc = $2, arq_ars = $3, arq_cotizacion = $4,
+                    arq_cotizacion_at = $5 WHERE id = $1`,
+            [id, ...columnasDeConversion(conversion)]
+        );
     }
-
-    revalidarGastos();
     return { ok: true };
 }
 

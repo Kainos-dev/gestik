@@ -17,6 +17,8 @@ import { calcularReparto, validarCambioPorcentaje, porcentajeVigente } from './s
 import { getFacturadoDelMes, getMesesPendientesDeReparto, getPorcentajesSueldo } from './queries';
 import { dateToSqlDateString } from '@/lib/utils';
 import { actualizarCotizacionesBlue } from '@/lib/cotizacion-dolar';
+import { obtenerCotizacionCripto } from '@/lib/cotizacion-cripto';
+import { SIN_COTIZACION_ARQ, columnasDeConversion, conversionDeArq, esSinCotizacionArq } from './conversion';
 
 // Genera el reparto de un mes puntual: recalcula su Facturado (congelándolo
 // en la fila) con los USD ya pasados a pesos (blue venta, ver
@@ -131,6 +133,10 @@ export async function registrarMovimientoCuenta(data: MovimientoCuentaInput) {
             );
             if (!rowCount) return { ok: false, error: 'La operación ya se usó para otra transferencia.' };
         }
+    } else if (mov.tipo === 'RETIRO' && mov.moneda === 'USDC') {
+        // Es un pago en dólares desde ARQ: si los USDC no alcanzan, salen pesos.
+        const error = await registrarRetiroEnDolares(mov, monto, fecha);
+        if (error) return { ok: false, error };
     } else {
         await pool.query(
             `INSERT INTO movimientos_cuenta (id, tipo, cuenta, fecha, monto, descripcion, moneda)
@@ -143,6 +149,41 @@ export async function registrarMovimientoCuenta(data: MovimientoCuentaInput) {
     revalidatePath('/dashboard');
     refrescarAvisos(); // un ingreso o una transferencia puede cubrir un débito
     return { ok: true };
+}
+
+async function registrarRetiroEnDolares(
+    mov: { operacionId?: string; descripcion?: string },
+    monto: number,
+    fecha: string
+): Promise<string | null> {
+    // Antes de la transacción: puede consultar la API.
+    await obtenerCotizacionCripto();
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        // Con el bloqueo tomado, un reenvío del mismo formulario ya ve el movimiento.
+        await client.query(`SELECT pg_advisory_xact_lock(hashtext('gestik:arq'))`);
+        const { rowCount } = mov.operacionId
+            ? await client.query('SELECT 1 FROM movimientos_cuenta WHERE id = $1', [mov.operacionId])
+            : { rowCount: 0 };
+        if (!rowCount) {
+            const conversion = await conversionDeArq(client, { monto, fecha: new Date(`${fecha}T00:00:00Z`) });
+            await client.query(
+                `INSERT INTO movimientos_cuenta (id, tipo, cuenta, fecha, monto, descripcion, moneda,
+                                                 arq_usdc, arq_ars, arq_cotizacion, arq_cotizacion_at)
+                 VALUES (COALESCE($1::text, gen_random_uuid()::text), 'RETIRO', 'ARQ', $2, $3, $4, 'USDC', $5, $6, $7, $8)`,
+                [mov.operacionId ?? null, fecha, monto, mov.descripcion || null, ...columnasDeConversion(conversion)]
+            );
+        }
+        await client.query('COMMIT');
+        return null;
+    } catch (error) {
+        await client.query('ROLLBACK');
+        if (!esSinCotizacionArq(error)) throw error;
+        return SIN_COTIZACION_ARQ;
+    } finally {
+        client.release();
+    }
 }
 
 // ─── Porcentaje de sueldos ──────────────────────────────────────────────────

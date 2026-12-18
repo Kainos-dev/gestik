@@ -20,6 +20,9 @@ export type ResultadoPago =
 
 type PagoParseado = z.output<typeof PagoSchema>;
 
+const EFECTIVO_SOLO_PESOS =
+    'Efectivo se lleva en pesos: para un ingreso en dólares elegí ARQ (queda en USDC) o Mercado Pago.';
+
 // Lo que importa del pago que se está editando para decidir si se conserva
 // su cotización original.
 interface PagoAnterior {
@@ -107,6 +110,8 @@ export async function crearPago(data: PagoInput): Promise<ResultadoPago> {
     const resultado = PagoSchema.safeParse(data);
     if (!resultado.success) return { ok: false, error: resultado.error.issues[0]?.message ?? 'Datos inválidos' };
     const parsed = resultado.data;
+    const cuentaDestino = parsed.cuentaDestino ?? 'CUENTA';
+    if (cuentaDestino === 'CAJA_AHORRO' && parsed.monedaPago !== 'ARS') return { ok: false, error: EFECTIVO_SOLO_PESOS };
 
     let conversion: Conversion;
     try {
@@ -141,8 +146,8 @@ export async function crearPago(data: PagoInput): Promise<ResultadoPago> {
         }
 
         await client.query(
-            `INSERT INTO pagos (cliente_id, servicio_id, fecha, monto, moneda, moneda_pago, monto_pagado, tipo_cambio, metodo_pago, comprobante_url, notas)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+            `INSERT INTO pagos (cliente_id, servicio_id, fecha, monto, moneda, moneda_pago, monto_pagado, tipo_cambio, metodo_pago, comprobante_url, notas, cuenta_destino)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
             [
                 parsed.clienteId,
                 parsed.servicioId ?? null,
@@ -155,6 +160,7 @@ export async function crearPago(data: PagoInput): Promise<ResultadoPago> {
                 parsed.metodoPago,
                 parsed.comprobanteUrl ?? null,
                 parsed.notas ?? null,
+                cuentaDestino,
             ]
         );
         await client.query('COMMIT');
@@ -184,17 +190,20 @@ export async function editarPago(id: string, data: PagoInput): Promise<Resultado
     if (!resultado.success) return { ok: false, error: resultado.error.issues[0]?.message ?? 'Datos inválidos' };
     const parsed = resultado.data;
 
-    let anterior: (PagoAnterior & { cliente_id: string; version: string }) | undefined;
+    let anterior: (PagoAnterior & { cliente_id: string; version: string; cuenta_destino: string }) | undefined;
     let conversion: Conversion;
     try {
         const { rows } = await pool.query(
             // updated_at como TEXTO: un Date de JavaScript sólo tiene milisegundos y
             // Postgres guarda microsegundos, así que comparar con el Date nunca coincidiría.
-            `SELECT cliente_id, servicio_id, fecha, moneda, moneda_pago, tipo_cambio, updated_at::text AS version FROM pagos WHERE id = $1`,
+            `SELECT cliente_id, servicio_id, fecha, moneda, moneda_pago, tipo_cambio, cuenta_destino, updated_at::text AS version FROM pagos WHERE id = $1`,
             [id]
         );
         anterior = rows[0];
         if (!anterior) return { ok: false, error: 'El ingreso no existe o fue anulado' };
+        if ((parsed.cuentaDestino ?? anterior.cuenta_destino) === 'CAJA_AHORRO' && parsed.monedaPago !== 'ARS') {
+            return { ok: false, error: EFECTIVO_SOLO_PESOS };
+        }
         conversion = await resolverConversion(parsed, anterior);
     } catch (error) {
         console.error('Error al resolver la conversión del pago:', error);
@@ -223,7 +232,8 @@ export async function editarPago(id: string, data: PagoInput): Promise<Resultado
         await client.query(
             `UPDATE pagos
        SET cliente_id = $1, servicio_id = $2, fecha = $3, monto = $4, moneda = $5, moneda_pago = $6, monto_pagado = $7,
-           tipo_cambio = $8, metodo_pago = $9, comprobante_url = $10, notas = $11, updated_at = now()
+           tipo_cambio = $8, metodo_pago = $9, comprobante_url = $10, notas = $11, updated_at = now(),
+           cuenta_destino = COALESCE($13::origen_fondos, cuenta_destino)
        WHERE id = $12`,
             [
                 parsed.clienteId,
@@ -238,6 +248,7 @@ export async function editarPago(id: string, data: PagoInput): Promise<Resultado
                 parsed.comprobanteUrl ?? null,
                 parsed.notas ?? null,
                 id,
+                parsed.cuentaDestino ?? null,
             ]
         );
         await client.query(
@@ -374,7 +385,9 @@ export async function restaurarPago(registroAnuladoId: string): Promise<Resultad
             `INSERT INTO pagos
        SELECT * FROM jsonb_populate_record(
          NULL::pagos,
-         (SELECT datos || jsonb_build_object('updated_at', now()) FROM registros_anulados WHERE id = $1)
+         -- Uno anulado antes de que existiera la cuenta de destino había entrado en Mercado Pago.
+         (SELECT jsonb_build_object('cuenta_destino', 'CUENTA') || datos || jsonb_build_object('updated_at', now())
+          FROM registros_anulados WHERE id = $1)
        )`,
             [registroAnuladoId]
         );

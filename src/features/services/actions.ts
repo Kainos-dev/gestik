@@ -11,6 +11,7 @@ import {
   CalendarioServicio,
   hoyEnArgentina,
   primerCobro,
+  periodoQueTermina,
   estadoEfectivo,
   proximoCobroSinCargo,
   proximoVencimientoAlEditar,
@@ -84,7 +85,8 @@ function vigenciaDe({ servicio, calendario }: NonNullable<Awaited<ReturnType<typ
 }
 
 export async function crearServicio(data: ServicioInput): Promise<ResultadoServicio> {
-  const parsed = ServicioSchema.parse(data);
+  // Un servicio nuevo siempre se cobra el día en que empieza cada período.
+  const parsed = { ...ServicioSchema.parse(data), venceFinDeMes: false };
   const cobro = primerCobro(parsed);
 
   await enTransaccion(async (client) => {
@@ -123,12 +125,14 @@ export async function editarServicio(
   data: ServicioInput,
   conservarCargosPosteriores = false,
 ): Promise<ResultadoServicio> {
-  const parsed = ServicioSchema.parse(data);
+  const datos = ServicioSchema.parse(data);
 
   const resultado = await enTransaccion(async (client): Promise<ResultadoServicio> => {
     let bloqueado = await bloquearServicio(client, id);
     if (!bloqueado) return { ok: false, error: "El servicio ya no existe" };
     const { servicio: actual } = bloqueado;
+    // El día de cobro no se elige: se conserva el que ya tenía.
+    const parsed = { ...datos, venceFinDeMes: actual.vence_fin_de_mes as boolean };
 
     // Cambiar la fecha de finalización nunca borra cargos: si alguno ya
     // generado queda después, se avisa y sólo se guarda con confirmación.
@@ -391,8 +395,15 @@ async function generarProximoCobro(client: PoolClient, servicioId: string, hasta
   // El cargo copia el precio vigente al generarse.
   await client.query(
     `INSERT INTO cargos (cliente_id, servicio_id, periodo, vencimiento, monto, moneda)
-     VALUES ($1, $2, $3, $3, $4, $5)`,
-    [servicio.cliente_id, servicio.id, cobro, servicio.precio, servicio.moneda],
+     VALUES ($1, $2, $3, $4, $5, $6)`,
+    [
+      servicio.cliente_id,
+      servicio.id,
+      servicio.cobra_al_finalizar ? periodoQueTermina(cobro, calendario) : cobro,
+      cobro,
+      servicio.precio,
+      servicio.moneda,
+    ],
   );
   await client.query(
     `UPDATE servicios SET proximo_vencimiento = $1, updated_at = now() WHERE id = $2`,

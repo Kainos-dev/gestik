@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { zImporte, zImporteOpcional } from '@/lib/importe';
 import { MONEDAS } from '@/lib/moneda';
+import { ORIGENES_FONDOS } from '@/features/gastos/schema';
 
 const optionalString = (max: number) =>
     z.preprocess(
@@ -27,6 +28,9 @@ export const PagoSchema = z.object({
     // el server action (ver resolverConversion en pagos/actions.ts).
     tipoCambio: zImporteOpcional({ decimales: 4, mensaje: 'Ingresá un tipo de cambio válido' }),
     metodoPago: z.enum(METODOS_PAGO),
+    // A qué cuenta entra el dinero. Sin valor, uno nuevo va a Mercado Pago y
+    // al editar se conserva la que tenía.
+    cuentaDestino: z.enum(ORIGENES_FONDOS).optional(),
     comprobanteUrl: z.preprocess(
         (val) => (val === '' ? undefined : val),
         z.string().trim().url('URL inválida').optional()

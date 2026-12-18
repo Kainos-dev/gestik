@@ -11,7 +11,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { parsearImporte } from '@/lib/importe';
 import { ajustarSaldo } from '../ajustar-saldo';
 
-const CUENTAS = { CUENTA: 'Mercado Pago', CAJA_AHORRO: 'Caja de Ahorro', ARQ: 'ARQ' };
+const CUENTAS = { CUENTA: 'Mercado Pago', CAJA_AHORRO: 'Efectivo', ARQ: 'ARQ' };
 type Cuenta = keyof typeof CUENTAS;
 type Moneda = 'ARS' | 'USDC';
 

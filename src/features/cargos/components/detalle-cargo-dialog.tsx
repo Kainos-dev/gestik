@@ -18,11 +18,18 @@ import { calcularEstadoCargo, nombreServicio, restanteDeCargo } from '../service
 import type { Cargo } from '../types';
 
 /** "YYYY-MM-DD" en que empieza el período propio del cargo (misma regla que Servicios). */
-export function inicioPeriodo({ periodo, vencimiento }: Pick<Cargo, 'periodo' | 'vencimiento'>): string {
-    return inicioPeriodoDelCargo({
-        periodo: dateToSqlDateString(new Date(periodo)),
-        vencimiento: dateToSqlDateString(new Date(vencimiento)),
-    });
+export function inicioPeriodo({
+    periodo,
+    vencimiento,
+    cobraAlFinalizar,
+}: Pick<Cargo, 'periodo' | 'vencimiento' | 'cobraAlFinalizar'>): string {
+    return inicioPeriodoDelCargo(
+        {
+            periodo: dateToSqlDateString(new Date(periodo)),
+            vencimiento: dateToSqlDateString(new Date(vencimiento)),
+        },
+        cobraAlFinalizar
+    );
 }
 
 /** Todo lo del cargo, con su vencimiento (que no tiene columna en la tabla). */

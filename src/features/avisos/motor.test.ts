@@ -20,14 +20,14 @@ let n = 0;
 const cargo = (c: Partial<Cargo> & { vence: string }): Cargo => ({
     id: `k${++n}`, clienteId: 'a', clienteNombre: 'Cliente A', clienteColor: '#000', servicioId: 's1',
     servicioTipo: 'SEO', servicioNombrePersonalizado: null, periodo: dia(c.vence), vencimiento: dia(c.vence),
-    monto: 100, moneda: 'ARS', montoCubierto: 0, sePuedeQuitar: false, notas: null,
+    monto: 100, moneda: 'ARS', montoCubierto: 0, cobraAlFinalizar: false, sePuedeQuitar: false, notas: null,
     createdAt: dia(c.vence), updatedAt: dia(c.vence), ...c,
 });
 const servicio = ({ proximo, ...s }: Partial<Servicio> & { proximo: string }): Servicio => {
     const completo: Servicio = {
         id: 's1', clienteId: 'a', clienteNombre: 'Cliente A', clienteColor: '#000', tipo: 'SEO', nombrePersonalizado: null,
         precio: 100, moneda: 'ARS', frecuencia: 'MENSUAL', fechaInicio: dia(proximo), proximoVencimiento: dia(proximo),
-        venceFinDeMes: false, fechaFin: null, cobrarDesde: null, periodos: [], estado: 'ACTIVO', estadoEfectivo: 'ACTIVO',
+        venceFinDeMes: false, cobraAlFinalizar: false, fechaFin: null, cobrarDesde: null, periodos: [], estado: 'ACTIVO', estadoEfectivo: 'ACTIVO',
         ultimoVencimiento: null, proximoCobro: null, inicioPeriodoActual: null, estadoPago: 'AL_DIA',
         vencimientosConCargo: [], saldoAFavor: 0, createdAt: dia(proximo), updatedAt: dia(proximo), ...s,
     };

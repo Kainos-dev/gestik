@@ -3,6 +3,19 @@ export const ESTADO_STYLES: Record<
   string,
   { label: string; className: string }
 > = {
+  // Cobros programados (todavía sin cargo)
+  PROGRAMADO: {
+    label: "Programado",
+    className: "bg-blue-100 text-blue-700 border-blue-200",
+  },
+  ANTICIPO_PARCIAL: {
+    label: "Anticipo Parcial",
+    className: "bg-purple-100 text-purple-700 border-purple-200",
+  },
+  ANTICIPADO: {
+    label: "Cobrado por Anticipado",
+    className: "bg-green-100 text-green-700 border-green-200",
+  },
   // Cliente / Servicio
   ACTIVO: {
     label: "Activo",
@@ -68,11 +81,6 @@ export const TIPO_SERVICIO_LABELS: Record<string, string> = {
 
 // "Día de cobro" de un servicio recurrente (servicios.vence_fin_de_mes, que
 // es un boolean: el form lo muestra como un Select con estas dos opciones).
-export const DIA_DE_COBRO_LABELS: Record<string, string> = {
-  MISMO_DIA: 'El mismo día que la fecha de inicio',
-  FIN_DE_MES: 'El último día de cada mes',
-};
-
 export const FRECUENCIA_LABELS: Record<string, string> = {
   UNICO: "Único",
   MENSUAL: "Mensual",
@@ -111,6 +119,6 @@ export const MODALIDAD_PAGO_LABELS: Record<string, string> = {
 };
 export const ORIGEN_FONDOS_LABELS: Record<string, string> = {
   CUENTA: 'Mercado Pago',
-  CAJA_AHORRO: 'Caja de Ahorro',
+  CAJA_AHORRO: 'Efectivo',
   ARQ: 'ARQ',
 };

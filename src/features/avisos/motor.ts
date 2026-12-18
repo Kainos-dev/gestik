@@ -21,7 +21,7 @@ import {
     sumarDias,
     type PagoProgramado,
 } from '@/features/gastos/vencimientos';
-import { cobrosSinCargo } from '@/features/services/calendario';
+import { cobrosSinCargo, periodoQueTermina } from '@/features/services/calendario';
 import type { Servicio } from '@/features/services/types';
 import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
@@ -65,7 +65,7 @@ const PREFIJO_PROXIMO = 'proximo:';
 
 export const esSeguimientoDeProximo = (clave: string) => clave.startsWith(PREFIJO_PROXIMO);
 
-interface Cobro extends CobroDeAviso {
+export interface Cobro extends CobroDeAviso {
     clienteId: string;
     clienteNombre: string;
     clienteColor: string;
@@ -130,6 +130,30 @@ function todosLosCobros(cargos: Cargo[], servicios: Servicio[], limite: string):
             });
         });
     return [...creados, ...programados];
+}
+
+/** Un cobro que todavía no tiene cargo, para consultarlo y cobrarlo desde Ingresos. */
+export interface CobroProgramado extends Cobro {
+    inicioPeriodo: string; // "YYYY-MM-DD"
+}
+
+/**
+ * Los cobros programados hasta "hasta" (inclusive) y, de cada servicio, al menos
+ * el siguiente: el mismo cálculo que Avisos, con lo cobrado por adelantado ya
+ * aplicado. No guarda nada ni crea cargos.
+ */
+export function cobrosProgramados(cargos: Cargo[], servicios: Servicio[], hasta: string): CobroProgramado[] {
+    const porId = new Map(servicios.map((s) => [s.id, s]));
+    return todosLosCobros(cargos, servicios, hasta)
+        .filter((c) => c.programado)
+        .map((c) => {
+            const servicio = porId.get(c.servicioId)!;
+            const inicioPeriodo = servicio.cobraAlFinalizar
+                ? dateToSqlDateString(periodoQueTermina(new Date(`${c.vencimiento}T00:00:00Z`), servicio))
+                : c.vencimiento;
+            return { ...c, inicioPeriodo };
+        })
+        .sort((a, b) => a.vencimiento.localeCompare(b.vencimiento));
 }
 
 /** "2 cargos vencidos: $ 100 · 1 cobro por vencer: US$ 20". Lo de hoy todavía no está vencido. */

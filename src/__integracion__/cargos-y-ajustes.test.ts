@@ -55,13 +55,13 @@ describe.skipIf(!url)('Retiro de cargos y ajustes de saldo en PostgreSQL', async
     });
     afterAll(() => pool.end());
 
-    async function servicio(venceFinDeMes = false) {
+    async function servicio() {
         const clienteId = randomUUID();
         clientes.push(clienteId);
         await pool.query('INSERT INTO clientes (id, nombre, color) VALUES ($1, $2, $3)', [clienteId, 'Cliente de prueba', '#ffffff']);
         await crearServicio({
             clienteId, tipo: 'MARKETING', precio: 300000, moneda: 'ARS',
-            frecuencia: 'MENSUAL', fechaInicio: diciembre, fechaFin: null, venceFinDeMes,
+            frecuencia: 'MENSUAL', fechaInicio: diciembre, fechaFin: null, venceFinDeMes: false,
         });
         const { rows: [cargo] } = await pool.query('SELECT id, servicio_id FROM cargos WHERE cliente_id = $1', [clienteId]);
         return { clienteId, id: cargo.servicio_id as string, cargoId: cargo.id as string };
@@ -110,8 +110,10 @@ describe.skipIf(!url)('Retiro de cargos y ajustes de saldo en PostgreSQL', async
     });
 
     it('retira un cargo vencido, conserva el original y lo excluye de Avisos, Balance y cron', async () => {
-        const { id, cargoId } = await servicio();
-        expect(avisosDeCobros(await getCargos(), await getServicios(), '2026-12-10').pendientes.length).toBeGreaterThan(0);
+        const { id, cargoId, clienteId } = await servicio();
+        const avisos = async () =>
+            avisosDeCobros(await getCargos(), await getServicios(), '2026-12-10').pendientes.filter((a) => a.clave === `cobro:${clienteId}`);
+        expect((await avisos()).length).toBeGreaterThan(0);
         const retiro = { motivo: 'No se prestó el servicio', cargos: await revisar(id) };
         expect(await desactivarServicio(id, desde, false, retiro)).toEqual({ ok: true });
         const { rows: [archivo] } = await pool.query(
@@ -123,7 +125,7 @@ describe.skipIf(!url)('Retiro de cargos y ajustes de saldo en PostgreSQL', async
         expect(archivo.cambio.motivo).toBe(retiro.motivo);
         expect((await getCargos()).some((c) => c.id === cargoId)).toBe(false);
         expect((await getCargosFacturadoMes(diciembre)).some((c) => c.id === cargoId)).toBe(false);
-        expect(avisosDeCobros(await getCargos(), await getServicios(), '2026-12-10').pendientes).toHaveLength(0);
+        expect(await avisos()).toHaveLength(0);
         vi.setSystemTime(new Date('2027-01-10T12:00:00Z'));
         expect(await renovarServiciosVencidos()).toMatchObject({ cargosCreados: 0, errores: [] });
         expect(await getCargosProyectadosMes(new Date('2027-01-01T00:00:00Z'))).toHaveLength(0);
@@ -160,7 +162,9 @@ describe.skipIf(!url)('Retiro de cargos y ajustes de saldo en PostgreSQL', async
     });
 
     it('protege un período iniciado antes de la fecha de desactivación', async () => {
-        const { id } = await servicio(true);
+        const { id, cargoId } = await servicio();
+        // Como los cargos anteriores: el período empezó el 1 y vence más adelante.
+        await pool.query(`UPDATE cargos SET vencimiento = '2026-12-31T00:00:00Z' WHERE id = $1`, [cargoId]);
         expect(await revisar(id, '2026-12-10')).toMatchObject([{ impedimentoRetiro: 'El período empezó antes de la desactivación' }]);
     });
 

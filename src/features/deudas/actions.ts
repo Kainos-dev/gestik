@@ -15,6 +15,13 @@ import {
 } from './schema';
 import { calcularMontoReposicion, REPOSICIONES_DE_CONVERSION } from './services';
 import { resolverCotizacionBlue } from '@/lib/cotizacion-dolar';
+import { obtenerCotizacionCripto } from '@/lib/cotizacion-cripto';
+import {
+    SIN_COTIZACION_ARQ,
+    columnasDeConversion,
+    conversionDeArq,
+    esSinCotizacionArq,
+} from '@/features/balance-mensual/conversion';
 import { dateToSqlDateString } from '@/lib/utils';
 
 // Las acciones que tienen que explicarle algo puntual al usuario devuelven
@@ -198,27 +205,47 @@ export async function reponerDeuda(deudaId: string, data: ReposicionDeudaInput):
         Math.round(calcularMontoReposicion(reposicion.montoPagado, reposicion.monedaPago, deuda.moneda, tipoCambio) * 100) / 100;
     if (!(monto > 0)) return { ok: false, error: 'El monto es demasiado chico para acreditar a la deuda' };
 
-    // Volver a comprobar la deuda bajo bloqueo por si se archivó o cambió
-    // mientras se resolvía la cotización.
-    const { rowCount } = await pool.query(
-        `INSERT INTO reposiciones_deuda (deuda_id, monto, moneda_pago, monto_pagado, tipo_cambio, fecha, notas, origen_fondos)
-     SELECT d.id, $2, $3, $4, $5, $6, $7, $9
-     FROM deudas d
-     WHERE d.id = $1 AND d.eliminada_at IS NULL AND d.moneda = $8
-     FOR UPDATE`,
-        [
-            deudaId,
-            monto,
-            reposicion.monedaPago,
-            reposicion.montoPagado,
-            tipoCambio,
-            reposicion.fecha,
-            reposicion.notas ?? null,
-            deuda.moneda,
-            reposicion.origenFondos,
-        ]
-    );
-    if (!rowCount) return { ok: false, error: 'La deuda se archivó o cambió de moneda. Volvé a abrir el formulario.' };
+    const desdeArqEnDolares = reposicion.origenFondos === 'ARQ' && reposicion.monedaPago === 'USD';
+    // Antes de la transacción: puede consultar la API.
+    if (desdeArqEnDolares) await obtenerCotizacionCripto();
+
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        const conversion = desdeArqEnDolares
+            ? await conversionDeArq(client, { monto: reposicion.montoPagado, fecha: reposicion.fecha })
+            : null;
+        // Volver a comprobar la deuda bajo bloqueo por si se archivó o cambió
+        // mientras se resolvía la cotización.
+        const { rowCount } = await client.query(
+            `INSERT INTO reposiciones_deuda (deuda_id, monto, moneda_pago, monto_pagado, tipo_cambio, fecha, notas,
+                                             origen_fondos, arq_usdc, arq_ars, arq_cotizacion, arq_cotizacion_at)
+             SELECT d.id, $2, $3, $4, $5, $6, $7, $9, $10, $11, $12, $13
+             FROM deudas d
+             WHERE d.id = $1 AND d.eliminada_at IS NULL AND d.moneda = $8
+             FOR UPDATE`,
+            [
+                deudaId,
+                monto,
+                reposicion.monedaPago,
+                reposicion.montoPagado,
+                tipoCambio,
+                reposicion.fecha,
+                reposicion.notas ?? null,
+                deuda.moneda,
+                reposicion.origenFondos,
+                ...columnasDeConversion(conversion),
+            ]
+        );
+        await client.query('COMMIT');
+        if (!rowCount) return { ok: false, error: 'La deuda se archivó o cambió de moneda. Volvé a abrir el formulario.' };
+    } catch (error) {
+        await client.query('ROLLBACK');
+        if (!esSinCotizacionArq(error)) throw error;
+        return { ok: false, error: SIN_COTIZACION_ARQ };
+    } finally {
+        client.release();
+    }
 
     revalidarDeudas();
     return { ok: true, tipoCambio, montoAcreditado: monto };

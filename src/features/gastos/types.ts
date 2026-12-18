@@ -194,7 +194,7 @@ export function mapGasto(row: {
                       ars: Number(row.arq_ars),
                       cotizacion: Number(row.arq_cotizacion),
                       cotizacionAt: row.arq_cotizacion_at,
-                      programado: row.vencimiento_id === null,
+                      programado: row.gasto_fijo_id !== null && row.vencimiento_id === null,
                   },
         notas: row.notas,
         createdAt: row.created_at,

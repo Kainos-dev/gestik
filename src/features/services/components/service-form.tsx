@@ -35,7 +35,6 @@ import {
 import {
   TIPO_SERVICIO_LABELS,
   FRECUENCIA_LABELS,
-  DIA_DE_COBRO_LABELS,
 } from "@/lib/constants";
 import { ClienteColorDot } from "@/components/shared/cliente-color-dot";
 import { DatePicker } from "@/components/shared/date-picker";
@@ -250,32 +249,13 @@ export function ServicioForm({
         </div>
       </div>
 
-      {/* Día de ingreso: sólo tiene sentido si el servicio se repite. */}
-      {frecuenciaSeleccionada !== "UNICO" && (
-        <div className="space-y-1.5">
-          <Label htmlFor="venceFinDeMes">Fecha de vencimiento *</Label>
-          <Controller
-            name="venceFinDeMes"
-            control={control}
-            render={({ field }) => (
-              <Select
-                value={field.value ? "FIN_DE_MES" : "MISMO_DIA"}
-                onValueChange={(value) => field.onChange(value === "FIN_DE_MES")}
-              >
-                <SelectTrigger id="venceFinDeMes" className="w-full">
-                  <SelectValue>{(value: string) => DIA_DE_COBRO_LABELS[value] ?? value}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {Object.entries(DIA_DE_COBRO_LABELS).map(([valor, label]) => (
-                    <SelectItem key={valor} value={valor}>
-                      {label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          />
-        </div>
+      {/* El día de cobro no se elige. Sólo se informa en los que ya son distintos. */}
+      {servicio && (servicio.cobraAlFinalizar || servicio.venceFinDeMes) && (
+        <p className="rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground">
+          {servicio.cobraAlFinalizar
+            ? "Este servicio se cobra al finalizar cada período."
+            : "Este servicio se cobra el último día de cada mes."}
+        </p>
       )}
 
       {tipoSeleccionado === "OTRO" && (

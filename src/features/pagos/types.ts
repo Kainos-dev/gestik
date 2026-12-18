@@ -1,5 +1,6 @@
 // src/features/pagos/types.ts
 import { Moneda } from '@/lib/moneda';
+import type { OrigenFondos } from '@/features/gastos/types';
 
 export type MetodoPago = 'TRANSFERENCIA' | 'EFECTIVO' | 'MERCADO_PAGO' | 'TARJETA' | 'OTRO';
 
@@ -17,6 +18,7 @@ export interface Pago {
     montoPagado: number; // monto en monedaPago
     tipoCambio: number | null; // sólo cuando monedaPago != moneda
     metodoPago: MetodoPago;
+    cuentaDestino: OrigenFondos; // a qué cuenta entró
     comprobanteUrl: string | null;
     notas: string | null;
     createdAt: Date;
@@ -37,6 +39,7 @@ export function mapPago(row: {
     monto_pagado: string;
     tipo_cambio: string | null;
     metodo_pago: Pago['metodoPago'];
+    cuenta_destino: Pago['cuentaDestino'] | null; // null en uno anulado antes de que existiera
     comprobante_url: Pago['comprobanteUrl'];
     notas: Pago['notas'];
     created_at: Pago['createdAt'];
@@ -56,6 +59,7 @@ export function mapPago(row: {
         montoPagado: Number(row.monto_pagado),
         tipoCambio: row.tipo_cambio !== null ? Number(row.tipo_cambio) : null,
         metodoPago: row.metodo_pago,
+        cuentaDestino: row.cuenta_destino ?? 'CUENTA',
         comprobanteUrl: row.comprobante_url,
         notas: row.notas,
         createdAt: row.created_at,

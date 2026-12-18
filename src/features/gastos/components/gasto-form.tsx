@@ -90,6 +90,10 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
                 } else {
                     const resultado = await crearGasto(data, parecido?.clave === clave);
                     if (!resultado.ok) {
+                        if (!resultado.parecido) {
+                            toast.error(resultado.error);
+                            return;
+                        }
                         setParecido({ ...resultado.parecido, clave });
                         return;
                     }
@@ -181,7 +185,8 @@ export function GastoForm({ gasto, onSuccess }: GastoFormProps) {
                         </Select>
                     )}
                 />
-                <p className="text-xs text-muted-foreground">En ARQ, el gasto en dólares se descuenta del saldo en USDC.</p>
+                <p className="text-xs text-muted-foreground">En ARQ, un gasto en dólares usa los USDC disponibles y, por lo que falte, pesos a la cotización cripto venta
+                    (conversión estimada).</p>
                 {errors.origenFondos && <p className="text-sm text-red-600">{errors.origenFondos.message}</p>}
             </div>
 

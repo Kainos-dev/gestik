@@ -179,7 +179,7 @@ export function SaldosCuentaYAhorro({
             <TarjetaSaldo
                 titulo="Dinero en Mercado Pago"
                 align="start"
-                explicacion="Incluye ingresos de clientes, gastos y reposiciones pagados desde Mercado Pago, y movimientos manuales y transferencias. Los movimientos en dólares conservan la conversión al dólar blue venta de su fecha."
+                explicacion="Incluye ingresos de clientes cobrados en Mercado Pago, gastos y reposiciones pagados desde Mercado Pago, y movimientos manuales y transferencias. Los movimientos en dólares conservan la conversión al dólar blue venta de su fecha."
                 detalle={<MovimientosTabla movimientos={movimientosCuenta} />}
                 acciones={<AccionesCuenta cuenta="CUENTA" />}
             >
@@ -189,7 +189,7 @@ export function SaldosCuentaYAhorro({
             <TarjetaSaldo
                 titulo="Dinero en ARQ"
                 align="end"
-                explicacion="Saldos reales en pesos y en USDC. El equivalente en dólares suma los USDC y los pesos pasados al dólar cripto venta (lo que cuesta comprar cada dólar), porque ARQ convierte los pesos al pagar un servicio en dólares. Es el mismo dinero, no uno adicional: no son dólares comprados, cambia con la cotización y no incluye comisiones."
+                explicacion="Saldos reales en pesos y en USDC, incluidos los ingresos de clientes cobrados en ARQ. El equivalente en dólares suma los USDC y los pesos pasados al dólar cripto venta (lo que cuesta comprar cada dólar), porque ARQ convierte los pesos al pagar un servicio en dólares. Es el mismo dinero, no uno adicional: no son dólares comprados, cambia con la cotización y no incluye comisiones."
                 detalle={<MovimientosTabla movimientos={movimientosArq} />}
                 acciones={<AccionesCuenta cuenta="ARQ" />}
             >
@@ -244,9 +244,9 @@ export function BalanceMensualPanel({
                 <DetalleGastosFijos delMes={gastosFijosDelMes} cotizacion={cotizacion} />
             </KpiDetalleCard>
             <TarjetaSaldo
-                titulo="Caja de Ahorro"
+                titulo="Efectivo"
                 align="end"
-                explicacion="Saldo en pesos a partir del saldo inicial, los ingresos, los retiros, las transferencias y los gastos pagados con la Caja de Ahorro."
+                explicacion="Saldo en pesos a partir del saldo inicial, los ingresos de clientes cobrados en efectivo, los ingresos y retiros manuales, las transferencias y los gastos y reposiciones pagados en efectivo."
                 detalle={<MovimientosTabla movimientos={movimientosAhorro} />}
                 acciones={<AccionesCuenta cuenta="CAJA_AHORRO" />}
             >

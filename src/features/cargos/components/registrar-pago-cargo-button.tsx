@@ -17,12 +17,14 @@ interface RegistrarPagoCargoButtonProps {
     clienteId: string;
     servicioId: string;
     clientes: Cliente[];
+    montoProgramado?: number;
 }
 
 export function RegistrarPagoCargoButton({
     clienteId,
     servicioId,
     clientes,
+    montoProgramado,
 }: RegistrarPagoCargoButtonProps) {
     const [open, setOpen] = useState(false);
 
@@ -37,6 +39,7 @@ export function RegistrarPagoCargoButton({
                     clientes={clientes}
                     clienteIdFijo={clienteId}
                     servicioIdFijo={servicioId}
+                    montoProgramado={montoProgramado}
                     onSuccess={() => setOpen(false)}
                 />
             </DialogContent>

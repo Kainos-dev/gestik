@@ -14,7 +14,7 @@ import { DataTable } from '@/components/shared/data-table';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
 import { Button } from '@/components/ui/button';
 import { Cliente } from '@/features/clients/types';
-import { METODO_PAGO_LABELS, TIPO_SERVICIO_LABELS } from '@/lib/constants';
+import { METODO_PAGO_LABELS, ORIGEN_FONDOS_LABELS, TIPO_SERVICIO_LABELS } from '@/lib/constants';
 import { formatDate } from '@/lib/utils';
 import { formatCurrency } from '@/lib/moneda';
 
@@ -57,6 +57,7 @@ function columnas(clientes: Cliente[]): ColumnDef<Pago>[] {
         { accessorKey: 'monto', header: 'Monto', cell: ({ row }) => <CeldaMonto pago={row.original} /> },
         { accessorKey: 'metodoPago', header: 'Método', cell: ({ row }) => METODO_PAGO_LABELS[row.original.metodoPago] },
         { accessorKey: 'servicioNombre', header: 'Servicio', cell: ({ row }) => nombreServicio(row.original) },
+        { accessorKey: 'cuentaDestino', header: 'Ingresó En', cell: ({ row }) => ORIGEN_FONDOS_LABELS[row.original.cuentaDestino] },
         {
             id: 'acciones',
             header: '',
@@ -118,6 +119,7 @@ const columnasAnulados: ColumnDef<PagoAnulado>[] = [
     { id: 'cliente', header: 'Cliente', cell: ({ row }) => <CeldaCliente pago={row.original.pago} /> },
     { id: 'monto', header: 'Monto', cell: ({ row }) => <CeldaMonto pago={row.original.pago} /> },
     { id: 'servicio', header: 'Servicio', cell: ({ row }) => nombreServicio(row.original.pago) },
+    { id: 'cuenta', header: 'Ingresó En', cell: ({ row }) => ORIGEN_FONDOS_LABELS[row.original.pago.cuentaDestino] },
     { id: 'anulado', header: 'Anulado el', cell: ({ row }) => formatDate(row.original.anuladoAt) },
     {
         id: 'motivo',

@@ -104,6 +104,12 @@ function MovimientoCuentaForm({
                         <option value="USDC">USDC</option>
                     </select>
                     {errors.moneda && <p className="text-sm text-red-600">{errors.moneda.message}</p>}
+                    {tipo === 'RETIRO' && moneda === 'USDC' && (
+                        <p className="text-xs text-muted-foreground">
+                            Si los USDC no alcanzan, el resto sale de los pesos de ARQ al dólar cripto venta (conversión
+                            estimada, sin confirmar).
+                        </p>
+                    )}
                 </div>
             )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

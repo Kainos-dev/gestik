@@ -93,9 +93,9 @@ export async function getRepartosMensuales(): Promise<RepartoMensual[]> {
 
 // Movimientos de "Plata disponible en cuenta" y de "Caja de ahorro".
 //
-// Mercado Pago y Caja de Ahorro parten de su último saldo inicial. Las
-// reposiciones y los gastos se imputan a su cuenta de origen. Los ingresos
-// de clientes se acreditan en Mercado Pago. ARQ lleva ARS y USDC por separado.
+// Mercado Pago y Efectivo (CAJA_AHORRO en la base) parten de su último saldo
+// inicial. Las reposiciones y los gastos se imputan a su cuenta de origen y los
+// ingresos de clientes, a su cuenta de destino. ARQ lleva ARS y USDC por separado.
 // Los repartos mensuales no generan movimientos de cuenta.
 //
 // El total de cada tarjeta y su historial salen de la MISMA lista de
@@ -104,33 +104,35 @@ export async function getRepartosMensuales(): Promise<RepartoMensual[]> {
 // En ARQ, un gasto en dólares que se cubrió convirtiendo pesos (arq_ars) baja
 // esos pesos y, sólo por la otra parte, USDC. Las partes nunca se superponen:
 // lo asegura la restricción gastos_conversion_arq.
-const PARTES_DE_UN_GASTO_DE_ARQ = `
+// Lo mismo vale para un retiro de USDC y una reposición en dólares.
+const partesDeArq = (t: string, monto: string, moneda: string) => `
        CROSS JOIN LATERAL (
-         SELECT 'ARS' AS moneda, g.arq_ars AS monto WHERE g.arq_ars IS NOT NULL
+         SELECT 'ARS' AS moneda, ${t}.arq_ars AS monto WHERE ${t}.arq_ars IS NOT NULL
          UNION ALL
-         SELECT 'USDC', g.arq_usdc WHERE g.arq_usdc > 0
+         SELECT 'USDC', ${t}.arq_usdc WHERE ${t}.arq_usdc > 0
          UNION ALL
-         SELECT CASE WHEN g.moneda = 'USD' THEN 'USDC' ELSE 'ARS' END, g.monto WHERE g.arq_ars IS NULL
+         SELECT ${moneda}, ${monto} WHERE ${t}.arq_ars IS NULL
        ) parte`;
 
 export function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string {
     const esArq = cuenta === 'ARQ';
-    const pagosDeClientes =
-        cuenta === 'CUENTA'
-            ? `
+    // Cada ingreso entra sólo en su cuenta de destino. ARQ lleva lo recibido en
+    // pesos y en dólares por separado, sin convertir.
+    const pagosDeClientes = `
        UNION ALL
        -- Lo que realmente llegó (monto_pagado/moneda_pago), no lo acreditado
        -- al servicio: si un servicio en USD se pagó en pesos, entran pesos.
        SELECT pa.id, 'PAGO', pa.fecha::date,
               COALESCE('Ingreso de ' || c.nombre, 'Ingreso'),
-              COALESCE(pa.moneda_pago, pa.moneda)::text, COALESCE(pa.monto_pagado, pa.monto),
-              CASE WHEN COALESCE(pa.moneda_pago, pa.moneda) = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('pa.fecha')} END,
+              ${esArq ? "CASE WHEN COALESCE(pa.moneda_pago, pa.moneda) = 'USD' THEN 'USDC' ELSE 'ARS' END" : 'COALESCE(pa.moneda_pago, pa.moneda)::text'},
+              COALESCE(pa.monto_pagado, pa.monto),
+              ${esArq ? '1' : `CASE WHEN COALESCE(pa.moneda_pago, pa.moneda) = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('pa.fecha')} END`},
               1, pa.created_at
        FROM pagos pa
        JOIN inicio i ON pa.fecha::date >= i.desde
        LEFT JOIN clientes c ON c.id = pa.cliente_id
-`
-            : '';
+       WHERE pa.cuenta_destino = '${cuenta}'
+`;
 
     return `
      saldo_inicial AS (
@@ -151,11 +153,11 @@ export function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string
        UNION ALL
        SELECT mc.id, mc.tipo::text, mc.fecha,
               COALESCE(mc.descripcion, CASE WHEN mc.tipo = 'INGRESO' THEN 'Ingreso manual' ELSE 'Retiro manual' END),
-              mc.moneda,
-              CASE WHEN mc.tipo = 'INGRESO' THEN mc.monto ELSE -mc.monto END,
+              ${esArq ? 'parte.moneda' : 'mc.moneda'},
+              CASE WHEN mc.tipo = 'INGRESO' THEN 1 ELSE -1 END * ${esArq ? 'parte.monto' : 'mc.monto'},
               1, CASE WHEN mc.tipo = 'INGRESO' THEN 1 ELSE 2 END, mc.created_at
        FROM movimientos_cuenta mc
-       JOIN inicio i ON mc.fecha >= i.desde
+       JOIN inicio i ON mc.fecha >= i.desde${esArq ? partesDeArq('mc', 'mc.monto', 'mc.moneda') : ''}
        WHERE mc.tipo IN ('INGRESO', 'RETIRO') AND mc.cuenta = '${cuenta}'
        UNION ALL
        SELECT a.id::text, 'AJUSTE_SALDO', a.fecha, a.motivo, a.moneda, a.diferencia,
@@ -172,24 +174,24 @@ export function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string
               2, g.created_at
        FROM gastos g
        JOIN inicio i ON g.fecha::date >= i.desde
-       LEFT JOIN gastos_fijos gf ON gf.id = g.gasto_fijo_id${esArq ? PARTES_DE_UN_GASTO_DE_ARQ : ''}
+       LEFT JOIN gastos_fijos gf ON gf.id = g.gasto_fijo_id${esArq ? partesDeArq('g', 'g.monto', "CASE WHEN g.moneda = 'USD' THEN 'USDC' ELSE 'ARS' END") : ''}
        WHERE g.origen_fondos = '${cuenta}'${pagosDeClientes}
        UNION ALL
        SELECT rd.id, 'REPOSICION_DEUDA', rd.fecha::date, d.descripcion || ' (' || it.nombre || ')',
-              ${esArq ? "CASE WHEN rd.moneda_pago = 'USD' THEN 'USDC' ELSE 'ARS' END" : 'rd.moneda_pago::text'}, -rd.monto_pagado,
+              ${esArq ? 'parte.moneda, -parte.monto' : 'rd.moneda_pago::text, -rd.monto_pagado'},
               ${esArq ? '1' : `CASE WHEN rd.moneda_pago = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('rd.fecha')} END`},
               2, rd.created_at
        FROM reposiciones_deuda rd
        JOIN inicio i ON rd.fecha::date >= i.desde
        JOIN deudas d ON d.id = rd.deuda_id
-       JOIN integrantes it ON it.id = d.integrante_id
+       JOIN integrantes it ON it.id = d.integrante_id${esArq ? partesDeArq('rd', 'rd.monto_pagado', "CASE WHEN rd.moneda_pago = 'USD' THEN 'USDC' ELSE 'ARS' END") : ''}
        WHERE rd.anulada_at IS NULL AND rd.origen_fondos = '${cuenta}'
        UNION ALL
        SELECT t.id::text, 'TRANSFERENCIA', t.fecha,
               (CASE WHEN t.origen = '${cuenta}' THEN 'A ' ELSE 'Desde ' END) ||
               (CASE (CASE WHEN t.origen = '${cuenta}' THEN t.destino ELSE t.origen END)::text
                   WHEN 'CUENTA' THEN 'Mercado Pago'
-                  WHEN 'CAJA_AHORRO' THEN 'Caja de Ahorro'
+                  WHEN 'CAJA_AHORRO' THEN 'Efectivo'
                   WHEN 'ARQ' THEN 'ARQ'
                END) || COALESCE(' · ' || t.descripcion, ''),
               'ARS', CASE WHEN t.origen = '${cuenta}' THEN -t.monto ELSE t.monto END,
@@ -262,9 +264,19 @@ async function getMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): Promise
               ROW_NUMBER() OVER (ORDER BY ${ORDEN_REGISTRO}) AS reciente
        FROM movimientos
      )
-     SELECT cs.*, g.monto - g.arq_usdc AS usd_convertidos, g.arq_cotizacion, g.vencimiento_id IS NULL AS programado
+     SELECT cs.*, x.usd_convertidos, x.arq_cotizacion, x.programado
      FROM con_saldo cs
-     LEFT JOIN gastos g ON cs.tipo IN ('GASTO_FIJO', 'GASTO') AND cs.moneda_original = 'ARS' AND g.id = cs.id AND g.arq_ars IS NOT NULL
+     LEFT JOIN (
+       SELECT id, ARRAY['GASTO_FIJO', 'GASTO'] AS tipos, monto - arq_usdc AS usd_convertidos, arq_cotizacion,
+              gasto_fijo_id IS NOT NULL AND vencimiento_id IS NULL AS programado
+       FROM gastos WHERE arq_ars IS NOT NULL
+       UNION ALL
+       SELECT id, ARRAY['RETIRO'], monto - arq_usdc, arq_cotizacion, false
+       FROM movimientos_cuenta WHERE arq_ars IS NOT NULL
+       UNION ALL
+       SELECT id, ARRAY['REPOSICION_DEUDA'], monto_pagado - arq_usdc, arq_cotizacion, false
+       FROM reposiciones_deuda WHERE arq_ars IS NOT NULL
+     ) x ON cs.moneda_original = 'ARS' AND x.id = cs.id AND cs.tipo = ANY(x.tipos)
      WHERE cs.reciente <= $1 OR cs.tipo = 'AJUSTE_SALDO'
      ORDER BY cs.reciente`,
         [MAX_MOVIMIENTOS_SALDO]

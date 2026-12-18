@@ -38,6 +38,7 @@ export async function getCargos(db: Consultable = pool): Promise<Cargo[]> {
        s.tipo AS servicio_tipo,
        s.nombre_personalizado AS servicio_nombre_personalizado,
        s.estado AS servicio_estado,
+       s.cobra_al_finalizar AS servicio_cobra_al_finalizar,
        s.fecha_fin::text AS servicio_fecha_fin,
        ${sqlPeriodos('servicio_id', 's.id')} AS servicio_periodos,
        ROW_NUMBER() OVER (

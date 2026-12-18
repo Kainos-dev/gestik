@@ -58,7 +58,7 @@ async function getMovimientos(hoy: string): Promise<Movimiento[]> {
            FROM gastos g
            UNION ALL
            SELECT 'DEVOLUCION', r.id, (r.fecha AT TIME ZONE 'UTC')::date, d.id, d.descripcion, NULL,
-                  r.moneda_pago::text, r.monto_pagado, false, NULL
+                  r.moneda_pago::text, r.monto_pagado, false, r.arq_cotizacion
            FROM reposiciones_deuda r JOIN deudas d ON d.id = r.deuda_id
            WHERE r.anulada_at IS NULL
            UNION ALL

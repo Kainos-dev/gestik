@@ -27,7 +27,8 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { METODO_PAGO_LABELS, TIPO_SERVICIO_LABELS } from '@/lib/constants';
+import { METODO_PAGO_LABELS, ORIGEN_FONDOS_LABELS, TIPO_SERVICIO_LABELS } from '@/lib/constants';
+import { ORIGENES_FONDOS } from '@/features/gastos/schema';
 import { MONEDAS, Moneda, formatCurrency } from '@/lib/moneda';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
 import { DatePicker } from '@/components/shared/date-picker';
@@ -53,6 +54,7 @@ interface PagoFormProps {
     clienteIdFijo?: string; // cuando se registra desde el detalle de un cliente
     clienteIdInicial?: string; // precargado pero editable (el cliente filtrado en Ingresos)
     servicioIdFijo?: string; // cuando se registra desde un cargo puntual
+    montoProgramado?: number; // lo que falta de un cobro que todavía no tiene cargo
     onSuccess?: () => void;
 }
 
@@ -62,6 +64,7 @@ export function PagoForm({
     clienteIdFijo,
     clienteIdInicial,
     servicioIdFijo,
+    montoProgramado,
     onSuccess,
 }: PagoFormProps) {
     const router = useRouter();
@@ -86,6 +89,7 @@ export function PagoForm({
             monedaPago: pago?.monedaPago ?? 'ARS',
             tipoCambio: pago?.tipoCambio ?? undefined,
             metodoPago: pago?.metodoPago ?? 'TRANSFERENCIA',
+            cuentaDestino: pago?.cuentaDestino ?? 'CUENTA',
             comprobanteUrl: pago?.comprobanteUrl ?? '',
             notas: pago?.notas ?? '',
         },
@@ -96,6 +100,7 @@ export function PagoForm({
     const monedaPago = watch('monedaPago');
     const montoPagado = watch('montoPagado');
     const tipoCambio = watch('tipoCambio');
+    const cuentaDestino = watch('cuentaDestino');
     const fecha = watch('fecha');
 
     // Cuando cambia el cliente, recarga la lista de servicios disponibles para asociar
@@ -310,6 +315,14 @@ export function PagoForm({
                             Completar Total Pendiente ({servicioElegido.moneda})
                         </Button>
                     )}
+                    {!esEdicion && servicioElegido && servicioElegido.saldo_pendiente === 0 && montoProgramado ? (
+                        <Button type="button" variant="outline" size="sm" onClick={() => {
+                            setValue('monedaPago', servicioElegido.moneda);
+                            setValue('montoPagado', montoProgramado, { shouldValidate: true, shouldDirty: true });
+                        }}>
+                            Completar Cobro Programado ({servicioElegido.moneda})
+                        </Button>
+                    ) : null}
                     <div className="flex gap-2">
                         <Input
                             id="montoPagado"
@@ -422,6 +435,36 @@ export function PagoForm({
                     </p>
                 </div>
             )}
+
+            <div className="space-y-1.5">
+                <Label htmlFor="cuentaDestino">Cuenta de destino *</Label>
+                <Controller
+                    name="cuentaDestino"
+                    control={control}
+                    render={({ field }) => (
+                        <Select value={field.value} onValueChange={field.onChange}>
+                            <SelectTrigger id="cuentaDestino" className="w-full">
+                                <SelectValue>{(value: string) => ORIGEN_FONDOS_LABELS[value] ?? value}</SelectValue>
+                            </SelectTrigger>
+                            <SelectContent>
+                                {ORIGENES_FONDOS.map((cuenta) => (
+                                    <SelectItem key={cuenta} value={cuenta}>
+                                        {ORIGEN_FONDOS_LABELS[cuenta]}
+                                    </SelectItem>
+                                ))}
+                            </SelectContent>
+                        </Select>
+                    )}
+                />
+                {cuentaDestino === 'ARQ' && (
+                    <p className="text-xs text-muted-foreground">
+                        Entra en {monedaPago === 'USD' ? 'USDC' : 'pesos'}, sin ninguna conversión.
+                    </p>
+                )}
+                {cuentaDestino === 'CAJA_AHORRO' && monedaPago !== 'ARS' && (
+                    <p className="text-sm text-red-600">Efectivo se lleva en pesos: elegí otra cuenta para dólares.</p>
+                )}
+            </div>
 
             <div className="space-y-1.5">
                 <Label htmlFor="metodoPago">Método de pago *</Label>

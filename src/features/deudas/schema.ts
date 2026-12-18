@@ -39,7 +39,7 @@ export const ReposicionDeudaSchema = z.object({
     fecha: z.coerce.date(),
     notas: optionalString(2000),
 }).refine((r) => r.origenFondos !== 'CAJA_AHORRO' || r.monedaPago === 'ARS', {
-    message: 'La Caja de Ahorro solo admite reposiciones en pesos',
+    message: 'Efectivo solo admite reposiciones en pesos',
     path: ['origenFondos'],
 });
 

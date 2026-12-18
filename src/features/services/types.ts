@@ -50,6 +50,7 @@ export interface Servicio {
   fechaInicio: Date;
   proximoVencimiento: Date | null;
   venceFinDeMes: boolean; // se cobra el último día de cada mes (ver calcularProximoVencimiento)
+  cobraAlFinalizar: boolean; // cada período se cobra cuando termina (no se puede elegir en la app)
   fechaFin: string | null; // "YYYY-MM-DD": último día de servicio, inclusive (null = sin finalización)
   cobrarDesde: string | null; // "YYYY-MM-DD" (ver calendario.ts)
   periodos: PeriodoDesactivado[]; // cuándo estuvo desactivado, del más viejo al más nuevo
@@ -78,6 +79,7 @@ export function mapServicio(row: {
   fecha_inicio: Date;
   proximo_vencimiento: Date | null;
   vence_fin_de_mes: boolean;
+  cobra_al_finalizar: boolean;
   fecha_fin: string | null; // siempre fecha_fin::text (pg lee un date en hora local)
   cobrar_desde: string | null; // siempre cobrar_desde::text
   periodos: PeriodoDesactivado[];
@@ -115,6 +117,7 @@ export function mapServicio(row: {
     fechaInicio: row.fecha_inicio,
     proximoVencimiento: row.proximo_vencimiento,
     venceFinDeMes: row.vence_fin_de_mes,
+    cobraAlFinalizar: row.cobra_al_finalizar,
     fechaFin: row.fecha_fin,
     cobrarDesde: row.cobrar_desde,
     periodos: row.periodos,

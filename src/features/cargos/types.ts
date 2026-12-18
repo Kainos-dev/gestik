@@ -19,6 +19,7 @@ export interface Cargo {
     monto: number;
     moneda: Moneda;
     montoCubierto: number; // calculado en la query (waterfall de pagos), no se guarda
+    cobraAlFinalizar: boolean; // el período es el que termina en el vencimiento
     sePuedeQuitar: boolean; // ver puedeQuitarse en services.ts
     notas: string | null;
     createdAt: Date;
@@ -41,6 +42,7 @@ export function mapCargo(row: {
     notas: Cargo['notas'];
     es_ultimo: boolean;
     servicio_estado: EstadoServicio;
+    servicio_cobra_al_finalizar: boolean;
     servicio_fecha_fin: string | null;
     servicio_periodos: PeriodoDesactivado[];
     created_at: Cargo['createdAt'];
@@ -59,6 +61,7 @@ export function mapCargo(row: {
         monto: Number(row.monto),
         moneda: row.moneda,
         montoCubierto: Number(row.monto_cubierto),
+        cobraAlFinalizar: row.servicio_cobra_al_finalizar,
         sePuedeQuitar: puedeQuitarse({
             vencimiento: row.vencimiento,
             montoCubierto: Number(row.monto_cubierto),

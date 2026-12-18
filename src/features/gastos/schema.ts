@@ -60,7 +60,7 @@ export const GastoFijoSchema = z.object({
     modalidadPago: z.enum(MODALIDADES_PAGO).optional(),
     // "notas" no se carga ni se edita: la columna conserva las que existan.
 }).refine((g) => g.origenFondos !== 'CAJA_AHORRO' || g.moneda === 'ARS', {
-    message: 'La Caja de Ahorro solo admite gastos en pesos',
+    message: 'Efectivo solo admite gastos en pesos',
     path: ['origenFondos'],
 }).refine((g) => g.enCuotas || !g.fechaFin || g.fechaFin >= dateToSqlDateString(g.fechaInicio), {
     message: 'La fecha de finalización no puede ser anterior a la de inicio',
@@ -105,7 +105,7 @@ export const GastoSchema = z.object({
     origenFondos: z.enum(ORIGENES_FONDOS, { error: 'Elegí una cuenta de pago' }),
     notas: optionalString(2000),
 }).refine((g) => !(g.origenFondos === 'CAJA_AHORRO' && g.moneda !== 'ARS'), {
-    message: 'La caja de ahorro es en pesos: para un gasto en USD elegí Mercado Pago o ARQ',
+    message: 'Efectivo se lleva en pesos: para un gasto en USD elegí Mercado Pago o ARQ',
     path: ['origenFondos'],
 });
 

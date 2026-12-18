@@ -69,6 +69,21 @@ function saltear(cobro: Date | null, regla: ReglaDeCobro, omitir: (fecha: Date) 
     return cobro;
 }
 
+/**
+ * Inicio del período que se cobra en "cobro" para un servicio que cobra al
+ * finalizar: un ciclo antes, en el día de la fecha de inicio (o el último del
+ * mes si no existe).
+ */
+export function periodoQueTermina(
+    cobro: Date,
+    { fechaInicio, frecuencia }: Pick<ReglaDeCobro, 'fechaInicio' | 'frecuencia'>
+): Date {
+    const año = cobro.getUTCFullYear() - (frecuencia === 'ANUAL' ? 1 : 0);
+    const mes = cobro.getUTCMonth() - (frecuencia === 'MENSUAL' ? 1 : 0);
+    const dia = Math.min(new Date(fechaInicio).getUTCDate(), ultimoDiaDelMes(año, mes).getUTCDate());
+    return new Date(Date.UTC(año, mes, dia));
+}
+
 /** ¿El cobro de esa fecha entra antes de que termine el servicio? (inclusive) */
 export function cobroIncluido(cobro: Date, fechaFin: string | null): boolean {
     return !fechaFin || dateToSqlDateString(cobro) <= fechaFin;
@@ -122,7 +137,11 @@ export function cobrosSinCargo(
  * Si vence en otro mes es de la vieja "pospago" (ver arriba). Lo usan las
  * tablas de Servicios y de Cargos.
  */
-export function inicioPeriodoDelCargo({ periodo, vencimiento }: { periodo: string; vencimiento: string }): string {
+export function inicioPeriodoDelCargo(
+    { periodo, vencimiento }: { periodo: string; vencimiento: string },
+    cobraAlFinalizar = false
+): string {
+    if (cobraAlFinalizar) return periodo;
     return periodo.slice(0, 7) === vencimiento.slice(0, 7) ? periodo : vencimiento;
 }
 
@@ -141,7 +160,7 @@ export function inicioPeriodoActual(
     const inicio = dateToSqlDateString(new Date(servicio.fechaInicio));
     if (servicio.frecuencia === 'UNICO' || inicio > hoy) return null;
 
-    const inicios = cargos.map(inicioPeriodoDelCargo);
+    const inicios = cargos.map((c) => inicioPeriodoDelCargo(c));
     let sinCargo = proximoCobroSinCargo({ ...servicio, fechaFin: null, cobrarDesde: null, periodos: [] });
     for (let i = 0; sinCargo && i < MAX_SALTOS && dateToSqlDateString(sinCargo) <= hoy; i++) {
         inicios.push(dateToSqlDateString(sinCargo));
