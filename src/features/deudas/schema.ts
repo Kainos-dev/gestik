@@ -2,7 +2,7 @@
 import { z } from 'zod';
 import { zImporte } from '@/lib/importe';
 import { MONEDAS } from '@/lib/moneda';
-import { ORIGENES_FONDOS } from '@/features/gastos/schema';
+import { ORIGENES_FONDOS, esCuentaSoloPesos } from '@/features/gastos/schema';
 
 const optionalString = (max: number) =>
     z.preprocess(
@@ -38,8 +38,8 @@ export const ReposicionDeudaSchema = z.object({
     origenFondos: z.enum(ORIGENES_FONDOS).default('CUENTA'),
     fecha: z.coerce.date(),
     notas: optionalString(2000),
-}).refine((r) => r.origenFondos !== 'CAJA_AHORRO' || r.monedaPago === 'ARS', {
-    message: 'Efectivo solo admite reposiciones en pesos',
+}).refine((r) => !esCuentaSoloPesos(r.origenFondos) || r.monedaPago === 'ARS', {
+    message: 'Efectivo y Caja de Ahorro solo admiten reposiciones en pesos',
     path: ['origenFondos'],
 });
 

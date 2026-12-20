@@ -12,7 +12,7 @@ import { sqlMovimientos } from './queries';
 
 const AjusteSchema = z.object({
     operacionId: z.uuid(),
-    cuenta: z.enum(['CUENTA', 'CAJA_AHORRO', 'ARQ']),
+    cuenta: z.enum(['CUENTA', 'CAJA_AHORRO', 'ARQ', 'AHORRO']),
     moneda: z.enum(['ARS', 'USDC']),
     saldoVisto: z.number(),
     saldoReal: z.string(),
@@ -54,7 +54,7 @@ export async function ajustarSaldo(datos: z.input<typeof AjusteSchema>): Promise
         } else {
             // Las escrituras que afectan el saldo esperan hasta que se confirme el ajuste.
             await client.query(`LOCK TABLE cotizaciones_dolar_blue, gastos, movimientos_cuenta,
-                                pagos, reposiciones_deuda, transferencias_cuenta IN SHARE MODE`);
+                                pagos, ingresos_extraordinarios_cobros, reposiciones_deuda, transferencias_cuenta IN SHARE MODE`);
             const fecha = hoyEnArgentina();
             const { rows: [saldo] } = await client.query(
                 `WITH ${sqlMovimientos(cuenta)}, total AS (

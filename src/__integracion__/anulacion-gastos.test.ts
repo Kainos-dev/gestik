@@ -16,13 +16,13 @@ describe.skipIf(!url)('Ciclo de gastos en PostgreSQL local', async () => {
     const { pool } = await import('@/lib/db');
     const { crearGasto, editarGasto, anularGasto, restaurarGasto } = await import('@/features/gastos/actions');
     const { getGastos, getGastosAnulados, getGastosPorMes, getTotalGastosMes } = await import('@/features/gastos/queries');
-    const { getDisponibleEnCuenta, getCajaDeAhorro } = await import('@/features/balance-mensual/queries');
+    const { getDisponibleEnCuenta, getEfectivo } = await import('@/features/balance-mensual/queries');
     const { getUltimosMovimientos } = await import('@/features/dashboard/queries');
     afterAll(() => pool.end());
 
     const fecha = new Date();
     const mes = fecha.toISOString().slice(0, 7);
-    const saldos = async () => [(await getDisponibleEnCuenta())?.total, (await getCajaDeAhorro())?.total];
+    const saldos = async () => [(await getDisponibleEnCuenta())?.total, (await getEfectivo())?.total];
 
     it('registra, edita, anula y restaura una sola vez en la cuenta y en los totales', async () => {
         const inicial = await saldos();

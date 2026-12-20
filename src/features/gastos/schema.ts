@@ -29,7 +29,12 @@ export const CATEGORIAS_GASTO_FIJO = ['SOFTWARE', 'EQUIPAMIENTO', 'OFICINA', 'IM
 export const FRECUENCIAS_GASTO = ['MENSUAL', 'MENSUAL_30_DIAS', 'ANUAL'] as const;
 // De dónde sale la plata de un gasto — refleja el enum "origen_fondos" de
 // Postgres (migración agregar-origen-fondos-a-gastos).
-export const ORIGENES_FONDOS = ['CUENTA', 'CAJA_AHORRO', 'ARQ'] as const;
+// OJO: 'CAJA_AHORRO' es Efectivo (se le cambió la etiqueta, no el valor);
+// 'AHORRO' es la Caja de Ahorro, una cuenta aparte.
+export const ORIGENES_FONDOS = ['CUENTA', 'ARQ', 'CAJA_AHORRO', 'AHORRO'] as const;
+// Cuentas que se llevan sólo en pesos (ARQ lleva además USDC; Mercado Pago admite USD).
+export const CUENTAS_SOLO_PESOS: readonly string[] = ['CAJA_AHORRO', 'AHORRO'];
+export const esCuentaSoloPesos = (cuenta: string | null | undefined): boolean => !!cuenta && CUENTAS_SOLO_PESOS.includes(cuenta);
 
 // Refleja el enum "modalidad_pago_gasto" de Postgres.
 export const MODALIDADES_PAGO = ['AUTOMATICO', 'MANUAL'] as const;
@@ -59,8 +64,8 @@ export const GastoFijoSchema = z.object({
     // Sin valor, queda la que tenía (o AUTOMATICO si es nuevo).
     modalidadPago: z.enum(MODALIDADES_PAGO).optional(),
     // "notas" no se carga ni se edita: la columna conserva las que existan.
-}).refine((g) => g.origenFondos !== 'CAJA_AHORRO' || g.moneda === 'ARS', {
-    message: 'Efectivo solo admite gastos en pesos',
+}).refine((g) => !esCuentaSoloPesos(g.origenFondos) || g.moneda === 'ARS', {
+    message: 'Efectivo y Caja de Ahorro solo admiten gastos en pesos',
     path: ['origenFondos'],
 }).refine((g) => g.enCuotas || !g.fechaFin || g.fechaFin >= dateToSqlDateString(g.fechaInicio), {
     message: 'La fecha de finalización no puede ser anterior a la de inicio',
@@ -104,8 +109,8 @@ export const GastoSchema = z.object({
     // con la moneda ya resuelta (puede venir heredada de un gasto fijo).
     origenFondos: z.enum(ORIGENES_FONDOS, { error: 'Elegí una cuenta de pago' }),
     notas: optionalString(2000),
-}).refine((g) => !(g.origenFondos === 'CAJA_AHORRO' && g.moneda !== 'ARS'), {
-    message: 'Efectivo se lleva en pesos: para un gasto en USD elegí Mercado Pago o ARQ',
+}).refine((g) => !(esCuentaSoloPesos(g.origenFondos) && g.moneda !== 'ARS'), {
+    message: 'Efectivo y Caja de Ahorro se llevan en pesos: para un gasto en USD elegí Mercado Pago o ARQ',
     path: ['origenFondos'],
 });
 

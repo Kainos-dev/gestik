@@ -80,6 +80,7 @@ const TIPO_MOVIMIENTO_LABELS: Record<MovimientoSaldo['tipo'], string> = {
     RETIRO: 'Retiro manual',
     TRANSFERENCIA: 'Transferencia entre cuentas',
     PAGO: 'Ingreso de cliente',
+    INGRESO_EXTRAORDINARIO: 'Ingreso extraordinario',
     GASTO_FIJO: 'Gasto fijo',
     GASTO: 'Gasto suelto',
     REPOSICION_DEUDA: 'Reposición de deuda',

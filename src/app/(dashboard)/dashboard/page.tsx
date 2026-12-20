@@ -4,8 +4,10 @@ import { KpiDetalleCard } from '@/features/dashboard/components/kpi-detalle-card
 import { DetalleFacturado } from '@/features/dashboard/components/kpi-detalle-listas';
 import {
     getCajaDeAhorro,
+    getEfectivo,
     getDisponibleEnCuenta,
-    getMovimientosAhorro,
+    getMovimientosCajaDeAhorro,
+    getMovimientosEfectivo,
     getSaldoArq,
     getMovimientosArq,
     getMovimientosCuenta,
@@ -68,9 +70,11 @@ export default async function DashboardPage() {
             [cargosProyectadosMesActual, cargosProyectadosMesSiguiente],
             mesesPendientesDeReparto,
             disponibleEnCuenta,
+            efectivo,
             cajaDeAhorro,
             movimientosCuenta,
-            movimientosAhorro,
+            movimientosEfectivo,
+            movimientosCajaDeAhorro,
         ],
         repartos,
         arq,
@@ -87,9 +91,11 @@ export default async function DashboardPage() {
                 getCargosProyectadosMeses([mesActual, mesSiguiente]),
                 getMesesPendientesDeReparto(),
                 getDisponibleEnCuenta(),
+                getEfectivo(),
                 getCajaDeAhorro(),
                 getMovimientosCuenta(),
-                getMovimientosAhorro(),
+                getMovimientosEfectivo(),
+                getMovimientosCajaDeAhorro(),
             ])
         ),
         getRepartosMensuales(),
@@ -123,7 +129,7 @@ export default async function DashboardPage() {
 
             <TipoCambioMensualGate mesesPendientes={mesesQueNecesitanTipoCambio} />
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 lg:flex-[1_1_0%]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:min-h-0 lg:flex-[1_1_0%]">
                 <KpiDetalleCard
                     label={`Dinero que Ingresó en ${nombreMes(mesAnterior)}`}
                     value={valorEnPesos(cargosMesAnterior)}
@@ -162,14 +168,16 @@ export default async function DashboardPage() {
                 gastosFijosDelMes={calcularGastosFijosDelMes(gastosFijos, mesActual, cotizacionArq?.venta ?? null)}
                 cotizacion={cotizacionArq}
                 cajaDeAhorro={cajaDeAhorro}
-                movimientosAhorro={movimientosAhorro}
+                movimientosCajaDeAhorro={movimientosCajaDeAhorro}
             />
 
             <SaldosCuentaYAhorro
                 disponible={disponibleEnCuenta}
                 arq={arq}
+                efectivo={efectivo}
                 movimientosCuenta={movimientosCuenta}
                 movimientosArq={movimientosArq}
+                movimientosEfectivo={movimientosEfectivo}
                 cotizacion={cotizacionArq}
             />
         </div>

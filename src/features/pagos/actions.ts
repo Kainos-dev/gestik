@@ -10,6 +10,7 @@ import { calcularEquivalenteUsd, calcularMontoAcreditado, evaluarRestauracion, u
 import { Moneda } from '@/lib/moneda';
 import { resolverCotizacionBlue } from '@/lib/cotizacion-dolar';
 import { dateToSqlDateString } from '@/lib/utils';
+import { esCuentaSoloPesos } from '@/features/gastos/schema';
 
 // Devuelven un resultado en vez de tirar: en producción Next.js reemplaza
 // el mensaje de cualquier error tirado en un server action por uno
@@ -21,7 +22,7 @@ export type ResultadoPago =
 type PagoParseado = z.output<typeof PagoSchema>;
 
 const EFECTIVO_SOLO_PESOS =
-    'Efectivo se lleva en pesos: para un ingreso en dólares elegí ARQ (queda en USDC) o Mercado Pago.';
+    'Efectivo y Caja de Ahorro se llevan en pesos: para un ingreso en dólares elegí ARQ (queda en USDC) o Mercado Pago.';
 
 // Lo que importa del pago que se está editando para decidir si se conserva
 // su cotización original.
@@ -111,7 +112,7 @@ export async function crearPago(data: PagoInput): Promise<ResultadoPago> {
     if (!resultado.success) return { ok: false, error: resultado.error.issues[0]?.message ?? 'Datos inválidos' };
     const parsed = resultado.data;
     const cuentaDestino = parsed.cuentaDestino ?? 'CUENTA';
-    if (cuentaDestino === 'CAJA_AHORRO' && parsed.monedaPago !== 'ARS') return { ok: false, error: EFECTIVO_SOLO_PESOS };
+    if (esCuentaSoloPesos(cuentaDestino) && parsed.monedaPago !== 'ARS') return { ok: false, error: EFECTIVO_SOLO_PESOS };
 
     let conversion: Conversion;
     try {
@@ -201,7 +202,7 @@ export async function editarPago(id: string, data: PagoInput): Promise<Resultado
         );
         anterior = rows[0];
         if (!anterior) return { ok: false, error: 'El ingreso no existe o fue anulado' };
-        if ((parsed.cuentaDestino ?? anterior.cuenta_destino) === 'CAJA_AHORRO' && parsed.monedaPago !== 'ARS') {
+        if (esCuentaSoloPesos(parsed.cuentaDestino ?? anterior.cuenta_destino) && parsed.monedaPago !== 'ARS') {
             return { ok: false, error: EFECTIVO_SOLO_PESOS };
         }
         conversion = await resolverConversion(parsed, anterior);

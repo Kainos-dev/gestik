@@ -114,7 +114,9 @@ const partesDeArq = (t: string, monto: string, moneda: string) => `
          SELECT ${moneda}, ${monto} WHERE ${t}.arq_ars IS NULL
        ) parte`;
 
-export function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string {
+export type CuentaDeSaldo = 'CUENTA' | 'CAJA_AHORRO' | 'ARQ' | 'AHORRO';
+
+export function sqlMovimientos(cuenta: CuentaDeSaldo): string {
     const esArq = cuenta === 'ARQ';
     // Cada ingreso entra sólo en su cuenta de destino. ARQ lleva lo recibido en
     // pesos y en dólares por separado, sin convertir.
@@ -132,6 +134,19 @@ export function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string
        JOIN inicio i ON pa.fecha::date >= i.desde
        LEFT JOIN clientes c ON c.id = pa.cliente_id
        WHERE pa.cuenta_destino = '${cuenta}'
+       UNION ALL
+       -- Ingresos extraordinarios: sólo cuenta el dinero que realmente se
+       -- cobró y entró a esta cuenta; crear la deuda nunca acredita nada.
+       SELECT ic.id, 'INGRESO_EXTRAORDINARIO', ic.fecha,
+              'Ingreso extraordinario de ' || ie.persona || ' · ' || ie.concepto,
+              ${esArq ? "CASE WHEN ic.moneda = 'USD' THEN 'USDC' ELSE 'ARS' END" : 'ic.moneda::text'},
+              ic.monto,
+              ${esArq ? '1' : `CASE WHEN ic.moneda = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('ic.fecha')} END`},
+              1, ic.created_at
+       FROM ingresos_extraordinarios_cobros ic
+       JOIN ingresos_extraordinarios ie ON ie.id = ic.ingreso_id
+       JOIN inicio i ON ic.fecha >= i.desde
+       WHERE ic.cuenta_destino = '${cuenta}'
 `;
 
     return `
@@ -192,6 +207,7 @@ export function sqlMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): string
               (CASE (CASE WHEN t.origen = '${cuenta}' THEN t.destino ELSE t.origen END)::text
                   WHEN 'CUENTA' THEN 'Mercado Pago'
                   WHEN 'CAJA_AHORRO' THEN 'Efectivo'
+                  WHEN 'AHORRO' THEN 'Caja de Ahorro'
                   WHEN 'ARQ' THEN 'ARQ'
                END) || COALESCE(' · ' || t.descripcion, ''),
               'ARS', CASE WHEN t.origen = '${cuenta}' THEN -t.monto ELSE t.monto END,
@@ -211,7 +227,7 @@ export interface SaldoEnPesos {
     faltaCotizacion: boolean;
 }
 
-async function getSaldo(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): Promise<SaldoEnPesos | null> {
+async function getSaldo(cuenta: CuentaDeSaldo): Promise<SaldoEnPesos | null> {
     const { rows } = await pool.query(
         `WITH ${sqlMovimientos(cuenta)}
      SELECT
@@ -231,11 +247,17 @@ export function getDisponibleEnCuenta(): Promise<SaldoEnPesos | null> {
     return getSaldo('CUENTA');
 }
 
-// "Caja de ahorro": saldo inicial + ingresos manuales − retiros manuales −
-// gastos pagados con la caja (ver sqlMovimientos). Un gasto en USD no puede
-// salir de la caja (ver validarOrigenFondos en gastos/actions.ts).
-export function getCajaDeAhorro(): Promise<SaldoEnPesos | null> {
+// "Efectivo" (en la base sigue siendo 'CAJA_AHORRO'): saldo inicial + ingresos
+// manuales − retiros manuales − gastos pagados con el efectivo (ver
+// sqlMovimientos). Un gasto en USD no puede salir de él (ver validarOrigenFondos).
+export function getEfectivo(): Promise<SaldoEnPesos | null> {
     return getSaldo('CAJA_AHORRO');
+}
+
+// "Caja de Ahorro" (valor 'AHORRO'): una cuenta aparte de Efectivo, con su
+// propio saldo inicial (cero) e historial. También sólo en pesos.
+export function getCajaDeAhorro(): Promise<SaldoEnPesos | null> {
+    return getSaldo('AHORRO');
 }
 
 // El historial muestra los movimientos recientes y conserva acceso a los ajustes anteriores.
@@ -251,7 +273,7 @@ const MAX_MOVIMIENTOS_SALDO = 10;
 // gasto de ARQ puede partirse en una parte en pesos y otra en USDC).
 const ORDEN_REGISTRO = 'created_at DESC, id DESC, tipo, moneda_original';
 
-async function getMovimientos(cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ'): Promise<MovimientoSaldo[]> {
+async function getMovimientos(cuenta: CuentaDeSaldo): Promise<MovimientoSaldo[]> {
     const { rows } = await pool.query(
         `WITH ${sqlMovimientos(cuenta)},
      con_saldo AS (
@@ -288,8 +310,12 @@ export function getMovimientosCuenta(): Promise<MovimientoSaldo[]> {
     return getMovimientos('CUENTA');
 }
 
-export function getMovimientosAhorro(): Promise<MovimientoSaldo[]> {
+export function getMovimientosEfectivo(): Promise<MovimientoSaldo[]> {
     return getMovimientos('CAJA_AHORRO');
+}
+
+export function getMovimientosCajaDeAhorro(): Promise<MovimientoSaldo[]> {
+    return getMovimientos('AHORRO');
 }
 
 export async function getSaldoArq(): Promise<{ ars: number; usdc: number }> {
@@ -321,7 +347,7 @@ export interface DiaDeCuenta {
  * null = la cuenta todavía no tiene saldo inicial.
  */
 export async function getMovimientosPorDia(
-    cuenta: 'CUENTA' | 'CAJA_AHORRO' | 'ARQ',
+    cuenta: CuentaDeSaldo,
     db: Consultable = pool
 ): Promise<DiaDeCuenta[] | null> {
     const { rows } = await db.query(

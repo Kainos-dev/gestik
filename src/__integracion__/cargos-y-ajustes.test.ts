@@ -28,7 +28,7 @@ describe.skipIf(!url)('Retiro de cargos y ajustes de saldo en PostgreSQL', async
     const { getServicios } = await import('@/features/services/queries');
     const { ajustarSaldo } = await import('@/features/balance-mensual/ajustar-saldo');
     const { getDatosGestion } = await import('@/features/finanzas/gestion');
-    const { getSaldoArq, getDisponibleEnCuenta, getCajaDeAhorro, getMovimientosArq } = await import('@/features/balance-mensual/queries');
+    const { getSaldoArq, getDisponibleEnCuenta, getEfectivo, getMovimientosArq } = await import('@/features/balance-mensual/queries');
 
     const desde = '2026-12-01';
     const diciembre = new Date('2026-12-01T00:00:00Z');
@@ -201,7 +201,7 @@ describe.skipIf(!url)('Retiro de cargos y ajustes de saldo en PostgreSQL', async
 
     it('aplica un ajuste en cada cuenta en pesos y exige sesión y motivo', async () => {
         const gestionAntes = await getDatosGestion();
-        for (const [cuenta, leer] of [['CUENTA', getDisponibleEnCuenta], ['CAJA_AHORRO', getCajaDeAhorro]] as const) {
+        for (const [cuenta, leer] of [['CUENTA', getDisponibleEnCuenta], ['CAJA_AHORRO', getEfectivo]] as const) {
             const antes = (await leer())!.total;
             const datos = { cuenta, moneda: 'ARS', operacionId: operacion(), saldoVisto: antes, saldoReal: String(antes + 50), motivo: 'Saldo según extracto' } as const;
             for (const motivo of ['', ' ', 'ab']) {

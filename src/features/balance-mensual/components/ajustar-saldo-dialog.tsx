@@ -13,7 +13,7 @@ import { confirmarSi } from '@/lib/confirmar';
 import { crearCandado } from '@/lib/candado';
 import { ajustarSaldo } from '../ajustar-saldo';
 
-const CUENTAS = { CUENTA: 'Mercado Pago', CAJA_AHORRO: 'Efectivo', ARQ: 'ARQ' };
+const CUENTAS = { CUENTA: 'Mercado Pago', CAJA_AHORRO: 'Efectivo', ARQ: 'ARQ', AHORRO: 'Caja de Ahorro' };
 type Cuenta = keyof typeof CUENTAS;
 type Moneda = 'ARS' | 'USDC';
 

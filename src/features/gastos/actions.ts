@@ -13,6 +13,7 @@ import {
     GastoInput,
     PagoManualSchema,
     PagoManualInput,
+    esCuentaSoloPesos,
 } from './schema';
 import {
     CalendarioGastoFijo,
@@ -598,8 +599,8 @@ export async function registrarPagoManual(data: PagoManualInput): Promise<Result
             return { ok: false, error: 'Ese vencimiento ya estaba pagado: no se volvió a descontar.' };
         }
         if (pendiente.descartado) return { ok: false, error: 'Ese vencimiento se descartó.' };
-        if (origenFondos === 'CAJA_AHORRO' && pendiente.moneda !== 'ARS') {
-            return { ok: false, error: 'Efectivo solo admite gastos en pesos.' };
+        if (esCuentaSoloPesos(origenFondos) && pendiente.moneda !== 'ARS') {
+            return { ok: false, error: 'Efectivo y Caja de Ahorro solo admiten gastos en pesos.' };
         }
 
         await insertarGastoDelFijo(client, bloqueado, {
@@ -725,8 +726,8 @@ async function resolverMonedaGasto(gastoFijoId: string | undefined, monedaForm: 
 // puede venir heredada de un gasto fijo (resolverMonedaGasto) — se repite
 // acá con la moneda ya resuelta, mismo criterio que el tipoCambio de deudas.
 function validarOrigenFondos(origenFondos: OrigenFondos, moneda: 'ARS' | 'USD') {
-    if (origenFondos === 'CAJA_AHORRO' && moneda !== 'ARS') {
-        throw new Error('Efectivo se lleva en pesos: para un gasto en USD elegí Mercado Pago o ARQ');
+    if (esCuentaSoloPesos(origenFondos) && moneda !== 'ARS') {
+        throw new Error('Efectivo y Caja de Ahorro se llevan en pesos: para un gasto en USD elegí Mercado Pago o ARQ');
     }
 }
 

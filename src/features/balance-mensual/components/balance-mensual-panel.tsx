@@ -15,47 +15,7 @@ import { AccionTarjeta, TarjetaSaldo } from './tarjeta-saldo';
 import { AccionesCuenta } from './movimiento-cuenta-dialog';
 import { TarjetaSueldos } from './tarjeta-sueldos';
 import { MovimientosTabla, formatearSaldo } from './movimientos-tabla';
-
-// Últimos movimientos dentro de la tarjeta, sólo en escritorio: usa el alto
-// que sobra cuando Balance Mensual ocupa toda la pantalla (en una ventana baja
-// no queda lugar y no se ve; el historial completo sigue en el modal). Si una
-// fila no entra entera, se desvanece en vez de cortarse en seco.
-function UltimosMovimientosCompactos({ movimientos }: { movimientos: MovimientoSaldo[] }) {
-    if (movimientos.length === 0) return null;
-    return (
-        // relative + absolute: la lista no suma al alto mínimo de la tarjeta (sólo
-        // ocupa el espacio que sobra), así una ventana baja no vuelve a scrollear.
-        <div className="relative hidden min-h-0 flex-1 lg:block">
-            <div className="absolute inset-0 overflow-hidden pt-2 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]">
-                <p className="mb-1 text-xs font-medium text-muted-foreground">Últimos Movimientos</p>
-                <ul className="divide-y divide-border/60 text-sm">
-                    {movimientos.slice(0, 8).map((m) => (
-                        <li key={`${m.id}-${m.monedaSaldo}`} className="flex items-center gap-3 py-1.5">
-                            <span className="w-12 shrink-0 text-xs text-muted-foreground">
-                                {new Date(m.fecha).toLocaleDateString('es-AR', {
-                                    day: '2-digit',
-                                    month: '2-digit',
-                                    timeZone: 'UTC',
-                                })}
-                            </span>
-                            <span className="min-w-0 flex-1 truncate">{m.nombre}</span>
-                            <span
-                                className={cn(
-                                    'shrink-0 font-medium',
-                                    m.montoOriginal >= 0 ? 'text-green-500' : 'text-red-500',
-                                )}
-                            >
-                                {m.monto === null
-                                    ? 'Sin cotización'
-                                    : `${m.monto >= 0 ? '+' : ''}${formatearSaldo(m.monto, m.monedaSaldo)}`}
-                            </span>
-                        </li>
-                    ))}
-                </ul>
-            </div>
-        </div>
-    );
-}
+import { UltimosMovimientosCompactos } from './ultimos-movimientos-compactos';
 
 // El importe a la izquierda y la acción ("Ajustar Saldo") a la derecha, en el
 // mismo renglón. Si en un celular no entran, la acción baja y sigue a la derecha.
@@ -77,23 +37,28 @@ function ValorSaldo({ saldo, compacto, accion }: { saldo: SaldoEnPesos | null; c
     );
 }
 
+// Tercer renglón de Balance Mensual: Mercado Pago, ARQ y Efectivo.
 export function SaldosCuentaYAhorro({
     disponible,
     arq,
+    efectivo,
     movimientosCuenta,
     movimientosArq,
+    movimientosEfectivo,
     cotizacion,
 }: {
     disponible: SaldoEnPesos | null;
     arq: { ars: number; usdc: number };
+    efectivo: SaldoEnPesos | null;
     movimientosCuenta: MovimientoSaldo[];
     movimientosArq: MovimientoSaldo[];
+    movimientosEfectivo: MovimientoSaldo[];
     cotizacion: CotizacionCripto | null;
 }) {
     // El mismo cálculo que usa Avisos.
     const capacidad = capacidadArqUsd(arq, cotizacion?.venta ?? null);
     return (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:flex-[2.2_1_0%]">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:min-h-0 lg:flex-[1.5_1_0%]">
             <TarjetaSaldo
                 titulo="Dinero en Mercado Pago"
                 align="start"
@@ -126,6 +91,16 @@ export function SaldosCuentaYAhorro({
                 </p>
                 <UltimosMovimientosCompactos movimientos={movimientosArq} />
             </TarjetaSaldo>
+            <TarjetaSaldo
+                titulo="Efectivo"
+                align="end"
+                explicacion="Saldo en pesos a partir del saldo inicial, los ingresos cobrados en efectivo, los ingresos y retiros manuales, las transferencias y los gastos y reposiciones pagados en efectivo."
+                detalle={<MovimientosTabla movimientos={movimientosEfectivo} />}
+                acciones={<AccionesCuenta cuenta="CAJA_AHORRO" />}
+            >
+                <ValorSaldo saldo={efectivo} accion={<AjustarSaldoDialog cuenta="CAJA_AHORRO" ars={efectivo?.total ?? null} />} />
+                <UltimosMovimientosCompactos movimientos={movimientosEfectivo} />
+            </TarjetaSaldo>
         </div>
     );
 }
@@ -136,20 +111,21 @@ export function BalanceMensualPanel({
     gastosFijosDelMes,
     cotizacion,
     cajaDeAhorro,
-    movimientosAhorro,
+    movimientosCajaDeAhorro,
 }: {
     repartos: RepartoMensual[];
     porcentajesSueldo: PorcentajeSueldo[];
     gastosFijosDelMes: GastosFijosDelMes;
     cajaDeAhorro: SaldoEnPesos | null;
-    movimientosAhorro: MovimientoSaldo[];
+    movimientosCajaDeAhorro: MovimientoSaldo[];
     cotizacion: CotizacionCripto | null;
 }) {
     const ultimoReparto = repartos.length ? repartos[repartos.length - 1] : null;
     const faltaCotizacion = gastosFijosDelMes.usdSinConvertir > 0;
 
     return (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 lg:flex-[1_1_0%]">
+        // Segundo renglón: Sueldos, Gastos Fijos y Caja de Ahorro.
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:min-h-0 lg:flex-[1.5_1_0%]">
             <TarjetaSueldos reparto={ultimoReparto} porcentajes={porcentajesSueldo} />
             <KpiDetalleCard
                 label="Gastos Fijos (por Mes)"
@@ -162,14 +138,14 @@ export function BalanceMensualPanel({
                 <DetalleGastosFijos delMes={gastosFijosDelMes} cotizacion={cotizacion} />
             </KpiDetalleCard>
             <TarjetaSaldo
-                titulo="Efectivo"
+                titulo="Caja de Ahorro"
                 align="end"
-                explicacion="Saldo en pesos a partir del saldo inicial, los ingresos de clientes cobrados en efectivo, los ingresos y retiros manuales, las transferencias y los gastos y reposiciones pagados en efectivo."
-                detalle={<MovimientosTabla movimientos={movimientosAhorro} />}
-                acciones={<AccionesCuenta cuenta="CAJA_AHORRO" />}
+                explicacion="Cuenta propia en pesos, aparte de Efectivo. Arranca en cero y suma sus ingresos manuales, los ingresos extraordinarios y cobros que se acreditan en ella y las transferencias; resta los retiros, gastos y reposiciones pagados desde ella."
+                detalle={<MovimientosTabla movimientos={movimientosCajaDeAhorro} />}
+                acciones={<AccionesCuenta cuenta="AHORRO" />}
             >
-                <ValorSaldo saldo={cajaDeAhorro} compacto accion={<AjustarSaldoDialog cuenta="CAJA_AHORRO" ars={cajaDeAhorro?.total ?? null} />} />
-                <UltimosMovimientosCompactos movimientos={movimientosAhorro} />
+                <ValorSaldo saldo={cajaDeAhorro} accion={<AjustarSaldoDialog cuenta="AHORRO" ars={cajaDeAhorro?.total ?? null} />} />
+                <UltimosMovimientosCompactos movimientos={movimientosCajaDeAhorro} />
             </TarjetaSaldo>
         </div>
     );

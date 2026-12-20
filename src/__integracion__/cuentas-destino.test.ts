@@ -22,7 +22,7 @@ describe.skipIf(!url)('ARQ, cuentas de destino y cobros programados en PostgreSQ
     const { crearGasto, editarGasto, anularGasto, restaurarGasto } = await import('@/features/gastos/actions');
     const { getGastos, getGastosAnulados } = await import('@/features/gastos/queries');
     const { registrarMovimientoCuenta } = await import('@/features/balance-mensual/actions');
-    const { getSaldoArq, getDisponibleEnCuenta, getCajaDeAhorro, getMovimientosArq, getMovimientosAhorro } =
+    const { getSaldoArq, getDisponibleEnCuenta, getEfectivo, getMovimientosArq, getMovimientosEfectivo } =
         await import('@/features/balance-mensual/queries');
     const { reponerDeuda, anularReposicion, restaurarReposicion } = await import('@/features/deudas/actions');
     const { crearPago, editarPago, anularPago, restaurarPago } = await import('@/features/pagos/actions');
@@ -81,7 +81,7 @@ describe.skipIf(!url)('ARQ, cuentas de destino y cobros programados en PostgreSQ
     };
     const cuentas = async () => ({
         mp: (await getDisponibleEnCuenta())!.total,
-        efectivo: (await getCajaDeAhorro())!.total,
+        efectivo: (await getEfectivo())!.total,
         ...(await arq()),
     });
     const masCentavos = (n: number) => Math.round(n * 100) / 100;
@@ -230,7 +230,7 @@ describe.skipIf(!url)('ARQ, cuentas de destino y cobros programados en PostgreSQ
 
         const pagos = await getPagosByCliente(clienteId);
         const enEfectivo = pagos.find((p) => p.cuentaDestino === 'CAJA_AHORRO')!;
-        expect((await getMovimientosAhorro()).some((m) => m.id === enEfectivo.id && m.monto === 200)).toBe(true);
+        expect((await getMovimientosEfectivo()).some((m) => m.id === enEfectivo.id && m.monto === 200)).toBe(true);
 
         // Editar sin decir la cuenta la conserva.
         expect((await editarPago(enEfectivo.id, ingreso(clienteId, 250))).ok).toBe(true);

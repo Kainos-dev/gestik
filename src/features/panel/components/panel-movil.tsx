@@ -69,23 +69,26 @@ export function PanelMovil({ hoy, avisos, clientes, cobros, pagos, deudas, saldo
                 ))}
             </div>
 
-            <div className="flex max-h-60 min-h-[10.5rem] flex-[5] flex-col gap-2">
-                {(['CUENTA', 'ARQ', 'CAJA_AHORRO'] as const).map((cuenta) => (
+            {/* Las cuatro cuentas en dos columnas y dos filas: Mercado Pago y ARQ arriba, Efectivo y Caja de Ahorro abajo. */}
+            <div className="grid min-h-[9rem] flex-[5] grid-cols-2 grid-rows-2 gap-2">
+                {(['CUENTA', 'ARQ', 'CAJA_AHORRO', 'AHORRO'] as const).map((cuenta) => (
                     <button key={cuenta} type="button" onClick={() => setAbierta(cuenta)}
-                        className="flex min-h-12 flex-1 items-center gap-2 rounded-xl border bg-card px-3 text-left active:bg-muted">
-                        <span className="min-w-0 flex-1 text-sm text-muted-foreground">{ORIGEN_FONDOS_LABELS[cuenta]}</span>
-                        <span className="text-right leading-tight">
-                            <span className="block text-lg font-semibold tabular-nums">
+                        className="flex min-h-[4.25rem] min-w-0 flex-col justify-between rounded-xl border bg-card px-3 py-2 text-left active:bg-muted">
+                        <span className="flex items-center gap-1 text-sm text-muted-foreground">
+                            <span className="min-w-0 flex-1 truncate">{ORIGEN_FONDOS_LABELS[cuenta]}</span>
+                            <ChevronRight className="size-4 shrink-0" />
+                        </span>
+                        <span className="leading-tight">
+                            <span className="block truncate text-[clamp(1rem,5.2vw,1.25rem)] font-semibold tabular-nums">
                                 {pesos(cuenta === 'ARQ' ? saldos.ARQ.ars : saldos[cuenta])}
                             </span>
                             {cuenta === 'ARQ' && (
-                                <span className="block text-xs text-muted-foreground tabular-nums">
+                                <span className="block truncate text-xs text-muted-foreground tabular-nums">
                                     {usdc.format(saldos.ARQ.usdc)} USDC
-                                    {saldos.equivalenteUsd !== null && ` · total ≈ ${formatCurrency(saldos.equivalenteUsd, 'USD')}`}
+                                    {saldos.equivalenteUsd !== null && ` ≈ ${formatCurrency(saldos.equivalenteUsd, 'USD')}`}
                                 </span>
                             )}
                         </span>
-                        <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
                     </button>
                 ))}
             </div>
@@ -94,7 +97,7 @@ export function PanelMovil({ hoy, avisos, clientes, cobros, pagos, deudas, saldo
             {abierta === 'GASTO' && <HojaGasto onCerrar={cerrar} />}
             {abierta === 'PAGO' && <HojaPago pagos={pagos} deudas={deudas} hoy={hoy} onCerrar={cerrar} />}
             {abierta === 'TRANSFERIR' && <HojaTransferir onCerrar={cerrar} />}
-            {(abierta === 'CUENTA' || abierta === 'ARQ' || abierta === 'CAJA_AHORRO') && (
+            {(abierta === 'CUENTA' || abierta === 'ARQ' || abierta === 'CAJA_AHORRO' || abierta === 'AHORRO') && (
                 <HojaCuenta cuenta={abierta} saldos={saldos} movimientos={movimientos[abierta]} onCerrar={cerrar} />
             )}
         </div>

@@ -121,4 +121,6 @@ export const ORIGEN_FONDOS_LABELS: Record<string, string> = {
   CUENTA: 'Mercado Pago',
   CAJA_AHORRO: 'Efectivo',
   ARQ: 'ARQ',
+  // Cuenta independiente de Efectivo (que en la base sigue siendo CAJA_AHORRO).
+  AHORRO: 'Caja de Ahorro',
 };

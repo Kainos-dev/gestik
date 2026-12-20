@@ -68,7 +68,7 @@ export interface MesPendienteDeReparto {
 }
 
 // Un renglón del historial de "Plata disponible en cuenta" o de "Caja de
-// ahorro" (ver getMovimientosCuenta/getMovimientosAhorro en queries.ts).
+// ahorro" (ver getMovimientosCuenta/getMovimientosEfectivo en queries.ts).
 // "monto" (en pesos) va con signo (+ entra, - sale) y "saldo" es cómo quedó
 // la cuenta justo después de este movimiento. Si el movimiento fue en USD,
 // "monedaOriginal"/"montoOriginal" dicen cuánto fue en dólares y
@@ -81,6 +81,7 @@ export type TipoMovimientoSaldo =
     | 'RETIRO'
     | 'TRANSFERENCIA'
     | 'PAGO'
+    | 'INGRESO_EXTRAORDINARIO'
     | 'GASTO_FIJO'
     | 'GASTO'
     | 'REPOSICION_DEUDA';

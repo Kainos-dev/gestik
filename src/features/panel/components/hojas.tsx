@@ -33,6 +33,7 @@ export interface PagoPendiente {
 export interface Saldos {
     CUENTA: number | null;
     CAJA_AHORRO: number | null;
+    AHORRO: number | null;
     ARQ: { ars: number; usdc: number };
     equivalenteUsd: number | null;
 }
@@ -204,7 +205,7 @@ export function HojaPago({ pagos, deudas, hoy, onCerrar }: {
     );
 }
 
-const CUENTAS: OrigenFondos[] = ['CUENTA', 'ARQ', 'CAJA_AHORRO'];
+const CUENTAS: OrigenFondos[] = ['CUENTA', 'ARQ', 'CAJA_AHORRO', 'AHORRO'];
 
 export function HojaTransferir({ onCerrar }: { onCerrar: () => void }) {
     const [origen, setOrigen] = useState<OrigenFondos | null>(null);

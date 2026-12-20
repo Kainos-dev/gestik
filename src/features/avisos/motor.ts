@@ -408,7 +408,7 @@ export function avisosDeSaldos(
     const hasta = sumarDias(hoy, DIAS_DETALLE_SALDO);
     const cotizacion = cotizacionSirvePara(cripto, hoy) ? cripto : null;
 
-    return (['CUENTA', 'CAJA_AHORRO', 'ARQ'] as const).flatMap((cuenta): AvisoSaldo[] => {
+    return (['CUENTA', 'CAJA_AHORRO', 'AHORRO', 'ARQ'] as const).flatMap((cuenta): AvisoSaldo[] => {
         const esArq = cuenta === 'ARQ';
         const debitos = gastosFijos
             .filter((g) => g.origenFondos === cuenta)

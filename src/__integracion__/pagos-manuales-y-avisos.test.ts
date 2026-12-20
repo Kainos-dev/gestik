@@ -32,7 +32,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
     const gastos = await import('@/features/gastos/actions');
     const { getGastosFijos, getGastoFijoById, getGastosAnulados, getGastos } = await import('@/features/gastos/queries');
     const { pagosPendientes } = await import('@/features/gastos/vencimientos');
-    const { getDisponibleEnCuenta, getCajaDeAhorro, getSaldoArq, getMovimientosArq, getMovimientosPorDia } =
+    const { getDisponibleEnCuenta, getEfectivo, getSaldoArq, getMovimientosArq, getMovimientosPorDia } =
         await import('@/features/balance-mensual/queries');
     const { registrarMovimientoCuenta } = await import('@/features/balance-mensual/actions');
     const { getAvisos, leerAvisos, getAvisosResueltos } = await import('@/features/avisos/queries');
@@ -225,11 +225,11 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         const id = await crear(datos);
         await cron();
         await gastos.editarGastoFijo(id, { ...datos, moneda: 'ARS', monto: '30000' });
-        const antes = [await getSaldoArq(), await cuenta(), (await getCajaDeAhorro())!.total] as const;
+        const antes = [await getSaldoArq(), await cuenta(), (await getEfectivo())!.total] as const;
 
         expect((await pagar(id, '2027-03-10', { monto: '20', origenFondos: 'CAJA_AHORRO' })).ok).toBe(false);
         expect(await pagar(id, '2027-03-10', { monto: '20', origenFondos: 'ARQ' })).toEqual({ ok: true });
-        expect([await getSaldoArq(), await cuenta(), (await getCajaDeAhorro())!.total]).toEqual([
+        expect([await getSaldoArq(), await cuenta(), (await getEfectivo())!.total]).toEqual([
             { ars: 70000, usdc: 0 }, antes[1], antes[2],
         ]);
 
@@ -534,7 +534,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         expect(suma(arq, 'ARS')).toBeCloseTo(saldo.ars, 2);
         expect(suma(arq, 'USDC')).toBeCloseTo(saldo.usdc, 6);
         expect(suma(await getMovimientosPorDia('CUENTA'), 'ARS')).toBeCloseTo(await cuenta(), 2);
-        expect(suma(await getMovimientosPorDia('CAJA_AHORRO'), 'ARS')).toBeCloseTo((await getCajaDeAhorro())!.total, 2);
+        expect(suma(await getMovimientosPorDia('CAJA_AHORRO'), 'ARS')).toBeCloseTo((await getEfectivo())!.total, 2);
         expect((await fijo(id)).vencimientos).toEqual([]);
     });
 
@@ -799,7 +799,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
         el('2027-03-10');
         await publicar(1500, '2027-03-10T12:00:00Z');
         await arqCon('2027-03-01', ars, usdc);
-        const otras = [await cuenta(), (await getCajaDeAhorro())!.total];
+        const otras = [await cuenta(), (await getEfectivo())!.total];
         const manuales = async () => (await pool.query('SELECT count(*)::int AS n FROM movimientos_cuenta')).rows[0].n;
         const antes = await manuales();
         const id = await crear(debito('20'));
@@ -810,7 +810,7 @@ describe.skipIf(!url)('Pagos manuales y avisos en PostgreSQL local', async () =>
             { monto: 20, moneda: 'USD', usdc: null, ars: null, cotizacion: null, ...(esperado && { ...esperado, cotizacion: 1500 }) },
         ]);
         expect(await getSaldoArq()).toEqual(final);
-        expect([await cuenta(), (await getCajaDeAhorro())!.total]).toEqual(otras);
+        expect([await cuenta(), (await getEfectivo())!.total]).toEqual(otras);
         expect(await manuales()).toBe(antes); // no inventa compras de USDC
         // El historial muestra las mismas partes y los días suman lo mismo que la tarjeta.
         const filas = (await getMovimientosArq()).filter((m) => m.tipo === 'GASTO_FIJO');

@@ -45,7 +45,7 @@ const mov = (moneda: 'ARS' | 'USDC', fecha: string, total: number | null, debito
     ({ moneda, fecha, total, debitoAutomatico });
 const cripto = (venta: number, dia = HOY) => ({ venta, actualizadaAt: `${dia}T12:00:00.000Z`, desactualizada: false });
 const datos = (d: Partial<DatosAvisos> = {}): DatosAvisos => ({
-    cargos: [], servicios: [], gastosFijos: [], movimientos: { CUENTA: [], CAJA_AHORRO: [], ARQ: [] }, blueVenta: 1500,
+    cargos: [], servicios: [], gastosFijos: [], movimientos: { CUENTA: [], CAJA_AHORRO: [], AHORRO: [], ARQ: [] }, blueVenta: 1500,
     cripto: cripto(1500), ...d,
 });
 
@@ -203,7 +203,7 @@ describe('pagos manuales', () => {
         const { pendientes } = calcularAvisos(
             datos({
                 gastosFijos: [gasto({ proximo: '2027-03-12' })],
-                movimientos: { CUENTA: [], CAJA_AHORRO: [], ARQ: [mov('ARS', '2027-03-01', 30000)] },
+                movimientos: { CUENTA: [], CAJA_AHORRO: [], AHORRO: [], ARQ: [mov('ARS', '2027-03-01', 30000)] },
             }),
             HOY
         );
@@ -231,7 +231,7 @@ describe('pagos manuales', () => {
         const con = (estado: 'PAGADO' | 'DESCARTADO' | 'PENDIENTE', cambios: Partial<GastoFijo> = {}) =>
             calcularAvisos(
                 datos({
-                    movimientos: { CUENTA: [mov('ARS', '2027-01-01', 1000)], CAJA_AHORRO: [], ARQ: [] },
+                    movimientos: { CUENTA: [mov('ARS', '2027-01-01', 1000)], CAJA_AHORRO: [], AHORRO: [], ARQ: [] },
                     gastosFijos: [
                         manual('2027-06-01', {
                             vencimientos: [{ vencimiento: '2027-03-01', monto: 20, moneda: 'ARS', numeroCuota: null, estado }],
@@ -255,7 +255,7 @@ describe('saldos para débitos automáticos', () => {
             datos({
                 gastosFijos,
                 cripto: venta === null ? null : cripto(venta),
-                movimientos: { CUENTA: [], CAJA_AHORRO: [], ARQ: saldos },
+                movimientos: { CUENTA: [], CAJA_AHORRO: [], AHORRO: [], ARQ: saldos },
             }),
             HOY
         );
@@ -350,7 +350,7 @@ describe('saldos para débitos automáticos', () => {
             avisosDeSaldos(
                 datos({
                     gastosFijos: [gasto({ proximo: '2027-03-12' })],
-                    movimientos: { CUENTA: [], CAJA_AHORRO: [], ARQ: [mov('ARS', '2027-03-01', pesos)] },
+                    movimientos: { CUENTA: [], CAJA_AHORRO: [], AHORRO: [], ARQ: [mov('ARS', '2027-03-01', pesos)] },
                     ...cambios,
                 }),
                 HOY
@@ -403,7 +403,7 @@ describe('saldos para débitos automáticos', () => {
                     blueVenta,
                     cripto: cripto(9999),
                     gastosFijos: [gasto({ proximo: '2027-03-12', origenFondos: 'CUENTA' })],
-                    movimientos: { CUENTA: saldo === null ? null : [mov('ARS', '2027-01-01', saldo)], CAJA_AHORRO: [], ARQ: [] },
+                    movimientos: { CUENTA: saldo === null ? null : [mov('ARS', '2027-01-01', saldo)], CAJA_AHORRO: [], AHORRO: [], ARQ: [] },
                 }),
                 HOY
             );

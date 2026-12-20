@@ -26,7 +26,7 @@ import { crearCandado } from '@/lib/candado';
 import { importeOnull } from '@/lib/importe';
 import { formatDate } from '@/lib/utils';
 import { descartarVencimiento, registrarPagoManual } from '../actions';
-import { ORIGENES_FONDOS } from '../schema';
+import { ORIGENES_FONDOS, esCuentaSoloPesos } from '../schema';
 import type { OrigenFondos, ResultadoGastoFijo } from '../types';
 import type { PagoProgramado } from '../vencimientos';
 
@@ -196,7 +196,7 @@ export function PagoManualForm({
                         <SelectValue>{(valor: string) => ORIGEN_FONDOS_LABELS[valor]}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
-                        {ORIGENES_FONDOS.filter((o) => o !== 'CAJA_AHORRO' || pago.moneda === 'ARS').map((origen) => (
+                        {ORIGENES_FONDOS.filter((o) => !esCuentaSoloPesos(o) || pago.moneda === 'ARS').map((origen) => (
                             <SelectItem key={origen} value={origen}>
                                 {ORIGEN_FONDOS_LABELS[origen]}
                             </SelectItem>

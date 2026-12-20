@@ -9,8 +9,10 @@ import { cobrosProgramados } from '@/features/avisos/motor';
 import { getCantidadAvisos } from '@/features/avisos/cantidad';
 import {
     getCajaDeAhorro,
+    getEfectivo,
+    getMovimientosCajaDeAhorro,
     getDisponibleEnCuenta,
-    getMovimientosAhorro,
+    getMovimientosEfectivo,
     getMovimientosArq,
     getMovimientosCuenta,
     getSaldoArq,
@@ -31,7 +33,7 @@ export default async function PanelPage() {
     await actualizarCotizacionesBlue();
     const [
         clientes, cargos, servicios, gastosFijos, deudas, avisos,
-        mercadoPago, efectivo, arq, movimientosCuenta, movimientosAhorro, movimientosArq, cotizacion,
+        mercadoPago, efectivo, cajaDeAhorro, arq, movimientosCuenta, movimientosEfectivo, movimientosCajaDeAhorro, movimientosArq, cotizacion,
     ] = await Promise.all([
         getClientes(),
         getCargosDelRequest(),
@@ -40,10 +42,12 @@ export default async function PanelPage() {
         getDeudas(),
         getCantidadAvisos(),
         getDisponibleEnCuenta(),
+        getEfectivo(),
         getCajaDeAhorro(),
         getSaldoArq(),
         getMovimientosCuenta(),
-        getMovimientosAhorro(),
+        getMovimientosEfectivo(),
+        getMovimientosCajaDeAhorro(),
         getMovimientosArq(),
         getCotizacionCriptoDelRequest(),
     ]);
@@ -79,10 +83,11 @@ export default async function PanelPage() {
             saldos={{
                 CUENTA: mercadoPago?.total ?? null,
                 CAJA_AHORRO: efectivo?.total ?? null,
+                AHORRO: cajaDeAhorro?.total ?? null,
                 ARQ: arq,
                 equivalenteUsd: capacidad === null ? null : redondearCapacidad(capacidad),
             }}
-            movimientos={{ CUENTA: movimientosCuenta, CAJA_AHORRO: movimientosAhorro, ARQ: movimientosArq }}
+            movimientos={{ CUENTA: movimientosCuenta, CAJA_AHORRO: movimientosEfectivo, AHORRO: movimientosCajaDeAhorro, ARQ: movimientosArq }}
         />
     );
 }

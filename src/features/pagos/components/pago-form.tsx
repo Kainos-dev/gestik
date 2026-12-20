@@ -31,7 +31,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { METODO_PAGO_LABELS, ORIGEN_FONDOS_LABELS, TIPO_SERVICIO_LABELS } from '@/lib/constants';
-import { ORIGENES_FONDOS } from '@/features/gastos/schema';
+import { ORIGENES_FONDOS, esCuentaSoloPesos } from '@/features/gastos/schema';
 import { MONEDAS, Moneda, formatCurrency } from '@/lib/moneda';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
 import { DatePicker } from '@/components/shared/date-picker';
@@ -482,8 +482,8 @@ export function PagoForm({
                         Entra en {monedaPago === 'USD' ? 'USDC' : 'pesos'}, sin ninguna conversión.
                     </p>
                 )}
-                {cuentaDestino === 'CAJA_AHORRO' && monedaPago !== 'ARS' && (
-                    <p className="text-sm text-red-600">Efectivo se lleva en pesos: elegí otra cuenta para dólares.</p>
+                {esCuentaSoloPesos(cuentaDestino) && monedaPago !== 'ARS' && (
+                    <p className="text-sm text-red-600">Efectivo y Caja de Ahorro se llevan en pesos: elegí otra cuenta para dólares.</p>
                 )}
             </div>
 
