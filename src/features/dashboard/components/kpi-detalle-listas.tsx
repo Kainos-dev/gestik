@@ -8,6 +8,7 @@ import { formatCurrency } from '@/lib/moneda';
 import { METODO_PAGO_LABELS, TIPO_SERVICIO_LABELS } from '@/lib/constants';
 import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
 import { StatusBadge } from '@/components/shared/status-badge';
+import { Badge } from '@/components/ui/badge';
 
 // "242", "97,5" — monto en dólares sin símbolo, para el formato "(242 USD a $ 1.540)".
 function formatNumero(valor: number): string {
@@ -18,17 +19,21 @@ function Vacio({ texto }: { texto: string }) {
     return <p className="text-sm text-muted-foreground">{texto}</p>;
 }
 
-function Cliente({ color, nombre }: { color?: string; nombre?: string }) {
+function Cliente({ color, nombre, extraordinario }: { color?: string; nombre?: string; extraordinario?: boolean }) {
     return (
         <div className="flex items-center gap-2">
-            <ClienteColorDot color={color} nombre={nombre} />
+            {extraordinario ? (
+                <Badge variant="outline" className="border-dashed px-1.5 text-[10px] font-normal text-muted-foreground" title="Ingreso extraordinario">Extra</Badge>
+            ) : (
+                <ClienteColorDot color={color} nombre={nombre} />
+            )}
             {nombre}
         </div>
     );
 }
 
 export function DetalleFacturado({ cargos }: { cargos: CargoFacturadoMes[] }) {
-    if (cargos.length === 0) return <Vacio texto="No hay cargos que venzan en este mes." />;
+    if (cargos.length === 0) return <Vacio texto="No hay cargos ni ingresos extraordinarios que venzan en este mes." />;
 
     return (
         <table className="w-full text-sm">
@@ -44,7 +49,7 @@ export function DetalleFacturado({ cargos }: { cargos: CargoFacturadoMes[] }) {
             <tbody>
                 {cargos.map((c) => (
                     <tr key={c.id} className="border-b last:border-0">
-                        <td className="py-2"><Cliente color={c.clienteColor} nombre={c.clienteNombre} /></td>
+                        <td className="py-2"><Cliente color={c.clienteColor} nombre={c.clienteNombre} extraordinario={c.extraordinario} /></td>
                         <td className="py-2">
                             {c.servicioNombrePersonalizado ||
                                 TIPO_SERVICIO_LABELS[c.servicioTipo ?? ''] ||

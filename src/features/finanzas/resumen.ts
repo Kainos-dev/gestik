@@ -9,11 +9,15 @@ import type { Moneda } from '@/lib/moneda';
  * - DEVOLUCION: reposiciones de deuda. Van aparte: sale plata, pero la compra la
  *   había hecho un integrante.
  * - FACTURADO: cargos, por su vencimiento. Nunca se suma a los ingresos.
+ * - EXTRAORDINARIO: cobros de ingresos extraordinarios (devoluciones de dinero,
+ *   recuperos de préstamos, ventas de equipamiento). Entran al flujo de caja real
+ *   cuando se cobran, pero van aparte: no son facturación comercial ni mejoran
+ *   el resultado operativo.
  *
  * Los movimientos manuales, las transferencias, los saldos iniciales y los
  * repartos mensuales no son ingresos ni gastos: no entran.
  */
-export type Concepto = 'INGRESO' | 'GASTO' | 'DEVOLUCION' | 'FACTURADO';
+export type Concepto = 'INGRESO' | 'GASTO' | 'DEVOLUCION' | 'FACTURADO' | 'EXTRAORDINARIO';
 
 export interface Movimiento {
     id: string;
@@ -122,6 +126,8 @@ export interface Resumen {
     gastosIncompletos: boolean;
     automaticos: Total; // la parte de los gastos que registró el sistema
     resultado: number | null; // ingresos − gastos, en pesos y antes de sueldos
+    extraordinarios: Total; // cobrado de ingresos extraordinarios: no está en ingresos ni en el resultado
+    flujoReal: number | null; // resultado + extraordinarios: lo que realmente entró menos lo que salió
     devoluciones: Total; // sin las conversiones de moneda
     aRevisar: Total; // la parte de las devoluciones que podría estar contada dos veces
     conversiones: Total; // lo que se excluyó por ser una conversión sin pago
@@ -152,6 +158,8 @@ export function resumir(
         gastosIncompletos: incompleto('GASTO'),
         automaticos: totalDe(de('GASTO').filter((m) => m.automatico)),
         resultado,
+        extraordinarios: totalDe(de('EXTRAORDINARIO')),
+        flujoReal: resultado === null ? null : centavos(resultado + totalDe(de('EXTRAORDINARIO')).ars),
         devoluciones,
         aRevisar: totalDe(reposiciones.filter((m) => m.tratamiento === 'A_REVISAR')),
         conversiones: totalDe(reposiciones.filter((m) => m.tratamiento === 'CONVERSION')),
@@ -195,7 +203,7 @@ export interface Grupo {
 }
 
 /** Ingresos por cliente o gastos por categoría, de mayor a menor. */
-export function agrupar(movimientos: Movimiento[], concepto: 'INGRESO' | 'GASTO', periodo: Periodo): Grupo[] {
+export function agrupar(movimientos: Movimiento[], concepto: 'INGRESO' | 'GASTO' | 'EXTRAORDINARIO', periodo: Periodo): Grupo[] {
     const grupos = new Map<string, Movimiento[]>();
     for (const m of movimientos) {
         if (m.concepto !== concepto || !enPeriodo(m, periodo)) continue;

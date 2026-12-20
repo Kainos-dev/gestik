@@ -43,6 +43,8 @@ export interface CargoFacturadoMes {
     // true = el cargo todavía no existe, se proyecta a partir del servicio
     // (ver getCargosProyectadosMes) — no tiene id real ni estado de pago.
     proyectado: boolean;
+    // true = es una cuota o un pago único de un ingreso extraordinario, no un servicio.
+    extraordinario?: boolean;
 }
 
 // "mes" es cualquier fecha dentro del mes que se quiere consultar (por

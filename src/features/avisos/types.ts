@@ -2,6 +2,7 @@ import type { OrigenFondos } from '@/features/gastos/types';
 import type { SaldoArq } from '@/features/balance-mensual/arq';
 import type { CotizacionCripto } from '@/lib/cotizacion-cripto';
 import type { Moneda } from '@/lib/moneda';
+import type { IngresoExtraordinario } from '@/features/ingresos-extraordinarios/types';
 
 export type NivelAviso = 'ATENCION' | 'URGENTE';
 
@@ -41,6 +42,20 @@ export interface AvisoCobro extends AvisoBase {
     clienteColor: string;
     totales: { moneda: Moneda; monto: number }[]; // sin mezclar monedas
     servicios: ServicioPorCobrar[];
+}
+
+/**
+ * Lo que falta cobrar de un ingreso extraordinario (pago único o cuotas). Va con
+ * los cobros pero no tiene cliente ni servicio. Un ingreso sin vencimiento nunca
+ * genera uno: no se atrasa.
+ */
+export interface AvisoCobroExtraordinario extends AvisoBase {
+    // En la tabla avisos se guarda como COBRO (ver sincronizar.ts); acá es aparte para no mezclar la forma.
+    tipo: 'EXTRAORDINARIO';
+    ingreso: IngresoExtraordinario;
+    moneda: Moneda;
+    total: number; // lo que falta de las cuotas de este aviso
+    cuotas: { numero: number; total: number | null; vencimiento: string; monto: number; saldo: number }[];
 }
 
 /** Un vencimiento sin pagar de un gasto fijo manual. */
@@ -84,7 +99,7 @@ export interface AvisoSaldo extends AvisoBase {
     } | null;
 }
 
-export type Aviso = AvisoCobro | AvisoPago | AvisoSaldo;
+export type Aviso = AvisoCobro | AvisoCobroExtraordinario | AvisoPago | AvisoSaldo;
 
 /** Una obligación de Próximos, para saber si se resuelve antes de pasar a Pendientes. */
 export interface ObligacionProxima {
@@ -98,7 +113,7 @@ export interface Avisos {
     // Vencidos, hasta 5 días antes, y saldos que no alcanzan: lo único que cuenta el menú.
     pendientes: Aviso[];
     // Obligaciones que vencen más adelante. Nunca débitos automáticos ni saldos.
-    proximos: (AvisoCobro | AvisoPago)[];
+    proximos: (AvisoCobro | AvisoCobroExtraordinario | AvisoPago)[];
     // Sólo para el historial (ver sincronizar.ts).
     seguimiento: {
         proximas: ObligacionProxima[];

@@ -3,7 +3,8 @@ import { redirect } from 'next/navigation';
 import { esCelular } from '@/lib/dispositivo';
 import { getClientes } from '@/features/clients/queries';
 import { getCargosDelRequest } from '@/features/cargos/queries';
-import { filasDeCobros, ordenarCobros } from '@/features/cargos/filas';
+import { filasDeCobros, filasDeIngresosExtraordinarios, ordenarCobros } from '@/features/cargos/filas';
+import { getIngresosExtraordinariosDelRequest } from '@/features/ingresos-extraordinarios/queries';
 import { getServiciosDelRequest } from '@/features/services/queries';
 import { cobrosProgramados } from '@/features/avisos/motor';
 import { getCantidadAvisos } from '@/features/avisos/cantidad';
@@ -32,7 +33,7 @@ export default async function PanelPage() {
 
     await actualizarCotizacionesBlue();
     const [
-        clientes, cargos, servicios, gastosFijos, deudas, avisos,
+        clientes, cargos, servicios, gastosFijos, deudas, avisos, extraordinarios,
         mercadoPago, efectivo, cajaDeAhorro, arq, movimientosCuenta, movimientosEfectivo, movimientosCajaDeAhorro, movimientosArq, cotizacion,
     ] = await Promise.all([
         getClientes(),
@@ -41,6 +42,7 @@ export default async function PanelPage() {
         getGastosFijosDelRequest(),
         getDeudas(),
         getCantidadAvisos(),
+        getIngresosExtraordinariosDelRequest(),
         getDisponibleEnCuenta(),
         getEfectivo(),
         getCajaDeAhorro(),
@@ -54,7 +56,8 @@ export default async function PanelPage() {
 
     const hoy = hoyEnArgentina();
     const cobros = ordenarCobros(
-        filasDeCobros(cargos, cobrosProgramados(cargos, servicios, hoy)).filter((f) => f.restante > 0)
+        [...filasDeCobros(cargos, cobrosProgramados(cargos, servicios, hoy)), ...filasDeIngresosExtraordinarios(extraordinarios, hoy)]
+            .filter((f) => f.restante > 0)
     );
     // Lo pendiente (o por vencer en estos días) y, si no hay nada, el próximo
     // que se puede pagar por adelantado.

@@ -9,6 +9,7 @@ import { ClienteColorDot } from '@/components/shared/cliente-color-dot';
 import type { Cliente } from '@/features/clients/types';
 import type { FilaDeCobro } from '@/features/cargos/filas';
 import { PagoForm } from '@/features/pagos/components/pago-form';
+import { CobroForm } from '@/features/ingresos-extraordinarios/components/cobro-form';
 import { GastoForm } from '@/features/gastos/components/gasto-form';
 import { PagoManualForm } from '@/features/gastos/components/pago-manual-dialog';
 import type { OrigenFondos } from '@/features/gastos/types';
@@ -64,11 +65,13 @@ export function HojaIngreso({ cobros, clientes, onCerrar }: { cobros: FilaDeCobr
                     <div className="space-y-4">
                         <div className="rounded-lg border bg-muted/30 p-3">
                             <p className="flex items-center gap-2 font-medium">
-                                <ClienteColorDot color={elegida.clienteColor} nombre={elegida.clienteNombre} />
+                                {!elegida.extraordinario && <ClienteColorDot color={elegida.clienteColor} nombre={elegida.clienteNombre} />}
                                 {elegida.clienteNombre} · {elegida.servicioNombre}
                             </p>
                             <p className="mt-1 text-sm text-muted-foreground">
-                                {elegida.cargo ? 'Cargo' : 'Cobro programado'} del {formatDate(elegida.cobro)}
+                                {elegida.extraordinario
+                                    ? `Ingreso extraordinario${elegida.extraordinario.cuota ? ` · cuota ${elegida.extraordinario.cuota.numero} de ${elegida.extraordinario.cuota.total}` : ''} · ${elegida.extraordinario.sinVencimiento ? 'Sin Vencimiento' : `vence el ${formatDate(elegida.cobro)}`}`
+                                    : `${elegida.cargo ? 'Cargo' : 'Cobro programado'} del ${formatDate(elegida.cobro)}`}
                             </p>
                             <dl className="mt-2 grid grid-cols-3 gap-2 text-sm">
                                 {([['Total', elegida.monto], ['Cobrado', elegida.cubierto], ['Restante', elegida.restante]] as const).map(
@@ -81,14 +84,18 @@ export function HojaIngreso({ cobros, clientes, onCerrar }: { cobros: FilaDeCobr
                                 )}
                             </dl>
                         </div>
-                        <PagoForm
-                            clientes={clientes}
-                            clienteIdFijo={elegida.clienteId}
-                            servicioIdFijo={elegida.servicioId}
-                            montoSugerido={elegida.restante}
-                            compacto
-                            onSuccess={guardado}
-                        />
+                        {elegida.extraordinario ? (
+                            <CobroForm ingreso={elegida.extraordinario.ingreso} compacto onSuccess={guardado} />
+                        ) : (
+                            <PagoForm
+                                clientes={clientes}
+                                clienteIdFijo={elegida.clienteId}
+                                servicioIdFijo={elegida.servicioId}
+                                montoSugerido={elegida.restante}
+                                compacto
+                                onSuccess={guardado}
+                            />
+                        )}
                     </div>
                 ) : (
                     <div className="space-y-3">
@@ -97,12 +104,12 @@ export function HojaIngreso({ cobros, clientes, onCerrar }: { cobros: FilaDeCobr
                         {visibles.map((f) => (
                             <button key={f.clave} type="button" className={RENGLON} disabled={f.antes !== null} onClick={() => setElegida(f)}>
                                 <span className="flex items-center gap-2">
-                                    <ClienteColorDot color={f.clienteColor} nombre={f.clienteNombre} />
+                                    {f.extraordinario ? <span className="rounded border border-dashed px-1 text-[10px] text-muted-foreground">Extra</span> : <ClienteColorDot color={f.clienteColor} nombre={f.clienteNombre} />}
                                     <span className="min-w-0 flex-1 truncate font-medium">{f.clienteNombre}</span>
                                     <span className="font-semibold tabular-nums">{formatCurrency(f.restante, f.moneda)}</span>
                                 </span>
                                 <span className="mt-1 block text-xs text-muted-foreground">
-                                    {f.servicioNombre} · {f.cargo ? 'Cargo' : 'Programado'} {formatDate(f.cobro)}
+                                    {f.servicioNombre}{f.extraordinario?.cuota ? ` (cuota ${f.extraordinario.cuota.numero}/${f.extraordinario.cuota.total})` : ''} · {f.extraordinario ? (f.extraordinario.sinVencimiento ? 'Sin Vencimiento' : `Vence ${formatDate(f.cobro)}`) : `${f.cargo ? 'Cargo' : 'Programado'} ${formatDate(f.cobro)}`}
                                     {f.cubierto > 0 && ` · cobrado ${formatCurrency(f.cubierto, f.moneda)}`}
                                     {f.antes && ` · ${f.antes}`}
                                 </span>

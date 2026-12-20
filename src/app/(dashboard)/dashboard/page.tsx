@@ -16,6 +16,8 @@ import {
     getPorcentajesSueldo,
 } from '@/features/balance-mensual/queries';
 import { getGastosFijos } from '@/features/gastos/queries';
+import { getIngresosExtraordinarios } from '@/features/ingresos-extraordinarios/queries';
+import { cuotasExtraordinariasDelMes } from '@/features/ingresos-extraordinarios/proyeccion';
 import { calcularGastosFijosDelMes } from '@/features/gastos/services';
 import { BalanceMensualPanel, SaldosCuentaYAhorro } from '@/features/balance-mensual/components/balance-mensual-panel';
 import { TipoCambioMensualGate } from '@/features/balance-mensual/components/tipo-cambio-mensual-gate';
@@ -82,6 +84,7 @@ export default async function DashboardPage() {
         porcentajesSueldo,
         gastosFijos,
         cotizacionArq,
+        ingresosExtraordinarios,
     ] = await Promise.all([
         actualizarCotizacionesBlue().then(() =>
             Promise.all([
@@ -104,13 +107,16 @@ export default async function DashboardPage() {
         getPorcentajesSueldo(),
         getGastosFijos(),
         getCotizacionCriptoDelRequest(), // estimación del costo de ARQ para los gastos fijos en USD
+        // Cuotas y pagos únicos de ingresos extraordinarios (el blue de cada cuota ya viene resuelto).
+        actualizarCotizacionesBlue().then(() => getIngresosExtraordinarios()),
     ]);
 
     // "Ingresa" / "Va a ingresar" = cargos que ya existen y vencen ese mes,
     // más los que todavía no se generaron porque su período no arrancó (ver
     // getCargosProyectadosMeses).
-    const cargosIngresan = [...cargosMesActual, ...cargosProyectadosMesActual];
-    const cargosVanAIngresar = [...cargosMesSiguiente, ...cargosProyectadosMesSiguiente];
+    const cargosIngresan = [...cargosMesActual, ...cargosProyectadosMesActual, ...cuotasExtraordinariasDelMes(ingresosExtraordinarios, mesActual)];
+    const cargosVanAIngresar = [...cargosMesSiguiente, ...cargosProyectadosMesSiguiente, ...cuotasExtraordinariasDelMes(ingresosExtraordinarios, mesSiguiente)];
+    const cargosIngreso = [...cargosMesAnterior, ...cuotasExtraordinariasDelMes(ingresosExtraordinarios, mesAnterior)];
 
     // Sólo bloquean los meses con USD que no se pudieron pasar a pesos por
     // falta de cotización (el resto se genera solo vía cron).
@@ -132,19 +138,19 @@ export default async function DashboardPage() {
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:min-h-0 lg:flex-[1_1_0%]">
                 <KpiDetalleCard
                     label={`Dinero que Ingresó en ${nombreMes(mesAnterior)}`}
-                    value={valorEnPesos(cargosMesAnterior)}
+                    value={valorEnPesos(cargosIngreso)}
                     descripcion={
-                        'Cargos que vencían el mes pasado, cada uno completo aunque se haya pagado antes. Es la base del reparto de sueldo, gastos y ahorro.' +
+                        'Cargos y cuotas de ingresos extraordinarios que vencían el mes pasado, cada uno completo aunque se haya cobrado antes. El reparto de sueldo, gastos y ahorro se calcula sólo sobre los cargos de servicios, no sobre los ingresos extraordinarios.' +
                         ACLARACION_USD
                     }
                 >
-                    <DetalleFacturado cargos={cargosMesAnterior} />
+                    <DetalleFacturado cargos={cargosIngreso} />
                 </KpiDetalleCard>
                 <KpiDetalleCard
                     label={`Dinero que Ingresa en ${nombreMes(mesActual)}`}
                     value={valorEnPesos(cargosIngresan)}
                     descripcion={
-                        'Cargos que vencen este mes, cada uno completo aunque se haya pagado antes. Incluye los que todavía no se generaron porque su período no arrancó.' +
+                        'Cargos y cuotas o pagos únicos de ingresos extraordinarios que vencen este mes, cada uno completo aunque se haya cobrado antes. Incluye los que todavía no se generaron porque su período no arrancó. No incluye los ingresos sin vencimiento.' +
                         ACLARACION_USD
                     }
                 >
@@ -154,7 +160,7 @@ export default async function DashboardPage() {
                     label={`Dinero que Va a Ingresar en ${nombreMes(mesSiguiente)}`}
                     value={valorEnPesos(cargosVanAIngresar)}
                     descripcion={
-                        'Cargos que vencen el mes que viene, cada uno completo aunque se haya pagado antes. Incluye los que todavía no se generaron porque su período no arrancó.' +
+                        'Cargos y cuotas o pagos únicos de ingresos extraordinarios que vencen el mes que viene, cada uno completo aunque se haya cobrado antes. Incluye los que todavía no se generaron porque su período no arrancó. No incluye los ingresos sin vencimiento.' +
                         ACLARACION_USD
                     }
                 >

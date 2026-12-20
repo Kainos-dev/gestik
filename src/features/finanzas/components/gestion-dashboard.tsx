@@ -174,6 +174,7 @@ export function GestionDashboard({ datos }: { datos: DatosGestion }) {
         nombre: CATEGORIA_GASTO_LABELS[g.grupo] ?? g.grupo,
     }));
     const clientes = agrupar(movimientos, 'INGRESO', periodo);
+    const extraordinarios = agrupar(movimientos, 'EXTRAORDINARIO', periodo);
     const serie = serieMensual(movimientos, mes, Math.max(rango, MESES_MINIMOS_DE_SERIE), hoy);
     const conversiones = conversionesDelPeriodo(movimientos, periodo);
     const nombrePeriodo =
@@ -276,7 +277,13 @@ export function GestionDashboard({ datos }: { datos: DatosGestion }) {
                     titulo="Resultado Operativo"
                     valor={resumen.resultado === null ? 'Sin datos' : ars(resumen.resultado)}
                 >
-                    <p>Ingresos − gastos, antes de sueldos</p>
+                    <p>Ingresos − gastos, antes de sueldos. No incluye ingresos extraordinarios.</p>
+                    {resumen.extraordinarios.ars > 0 && resumen.flujoReal !== null && (
+                        <p>
+                            Flujo real con extraordinarios:{' '}
+                            <span className="font-medium text-foreground">{ars(resumen.flujoReal)}</span>
+                        </p>
+                    )}
                     {resumen.despuesDeDevoluciones !== null && (
                         <p>
                             Después de devoluciones:{' '}
@@ -336,6 +343,13 @@ export function GestionDashboard({ datos }: { datos: DatosGestion }) {
             <div className="grid gap-3 lg:grid-cols-3">
                 <Tarjeta titulo="Ingresos por Cliente" descripcion={`${nombrePeriodo}. Lo que entró de cada cliente.`}>
                     <Distribucion grupos={clientes} color={COLORES.ingresos} vacio="No hay ingresos en este período." />
+                </Tarjeta>
+
+                <Tarjeta
+                    titulo="Ingresos Extraordinarios"
+                    descripcion={`${nombrePeriodo}. Dinero que volvió o se cobró fuera de los servicios (${ars(resumen.extraordinarios.ars)}). No suma a la facturación ni al resultado operativo.`}
+                >
+                    <Distribucion grupos={extraordinarios} color={COLORES.ingresos} vacio="No se cobró ningún ingreso extraordinario en este período." />
                 </Tarjeta>
 
                 <Tarjeta

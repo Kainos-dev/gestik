@@ -7,18 +7,22 @@ import { getCargosDelRequest } from '@/features/cargos/queries';
 import { getServiciosDelRequest } from '@/features/services/queries';
 import { cobrosProgramados } from '@/features/avisos/motor';
 import { hoyEnArgentina } from '@/features/services/calendario';
+import { getCobrosExtraordinariosAnulados, getIngresosExtraordinariosDelRequest } from '@/features/ingresos-extraordinarios/queries';
+import { IngresosExtraordinariosPanel } from '@/features/ingresos-extraordinarios/components/ingresos-extraordinarios-panel';
 import { PagosRecibidosPanel } from '@/features/pagos/components/pagos-recibidos-panel';
 import { CargosTable } from '@/features/cargos/components/cargos-table';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 
 export default async function PagosPage() {
-    const [pagos, anulados, clientes, cargos, servicios] = await Promise.all([
+    const [pagos, anulados, clientes, cargos, servicios, extraordinarios, extraordinariosAnulados] = await Promise.all([
         getPagos(),
         getPagosAnulados(),
         getClientes(),
         getCargosDelRequest(),
         getServiciosDelRequest(),
+        getIngresosExtraordinariosDelRequest(),
+        getCobrosExtraordinariosAnulados(),
     ]);
     const programados = cobrosProgramados(cargos, servicios, hoyEnArgentina());
 
@@ -29,15 +33,26 @@ export default async function PagosPage() {
             <Tabs defaultValue="cargos">
                 <TabsList>
                     <TabsTrigger value="cargos">Cargos</TabsTrigger>
+                    <TabsTrigger value="extraordinarios">Ingresos Extraordinarios</TabsTrigger>
                     <TabsTrigger value="recibidos">Ingresos Recibidos</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="cargos" className="space-y-4 pt-4">
-                    <CargosTable cargos={cargos} programados={programados} clientes={clientes} />
+                    <CargosTable cargos={cargos} programados={programados} clientes={clientes} extraordinarios={extraordinarios} />
+                </TabsContent>
+
+                <TabsContent value="extraordinarios" className="space-y-4 pt-4">
+                    <IngresosExtraordinariosPanel ingresos={extraordinarios} />
                 </TabsContent>
 
                 <TabsContent value="recibidos" className="space-y-4 pt-4">
-                    <PagosRecibidosPanel pagos={pagos} anulados={anulados} clientes={clientes} />
+                    <PagosRecibidosPanel
+                        pagos={pagos}
+                        anulados={anulados}
+                        clientes={clientes}
+                        extraordinarios={extraordinarios}
+                        extraordinariosAnulados={extraordinariosAnulados}
+                    />
                 </TabsContent>
             </Tabs>
         </div>

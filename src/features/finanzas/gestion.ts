@@ -53,6 +53,10 @@ async function getMovimientos(hoy: string): Promise<Movimiento[]> {
                   false AS automatico, NULL::numeric AS cotizacion_arq
            FROM pagos p JOIN clientes c ON c.id = p.cliente_id
            UNION ALL
+           SELECT 'EXTRAORDINARIO', ic.id, ic.fecha, i.id, i.concepto || ' · ' || i.persona, NULL,
+                  ic.moneda::text, ic.monto, false, NULL
+           FROM ingresos_extraordinarios_cobros ic JOIN ingresos_extraordinarios i ON i.id = ic.ingreso_id
+           UNION ALL
            SELECT 'GASTO', g.id, (g.fecha AT TIME ZONE 'UTC')::date, g.categoria::text, g.descripcion, NULL,
                   g.moneda::text, g.monto, g.gasto_fijo_id IS NOT NULL AND g.vencimiento_id IS NULL, g.arq_cotizacion
            FROM gastos g

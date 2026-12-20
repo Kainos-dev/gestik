@@ -58,7 +58,9 @@ export async function sincronizarAvisos(): Promise<ResultadoSincronizacion> {
             );
 
         for (const aviso of pendientes) {
-            const { clave, tipo, nivel, titulo, detalle } = aviso;
+            const { clave, nivel, titulo, detalle } = aviso;
+            // Un cobro extraordinario se guarda como COBRO: la tabla sólo distingue cobros, pagos y saldos.
+            const tipo = aviso.tipo === 'EXTRAORDINARIO' ? 'COBRO' : aviso.tipo;
             const abierto = abiertos.get(clave);
             abiertos.delete(clave);
             if (!abierto) {

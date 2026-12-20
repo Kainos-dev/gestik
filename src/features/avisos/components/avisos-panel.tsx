@@ -25,7 +25,8 @@ import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { formatCurrency } from '@/lib/moneda';
 import { cn, formatDate } from '@/lib/utils';
 import { DIAS_ANTICIPACION, DIAS_DETALLE_SALDO } from '../motor';
-import type { Aviso, AvisoCobro, AvisoPago, AvisoResuelto, Avisos, AvisoSaldo } from '../types';
+import type { Aviso, AvisoCobro, AvisoCobroExtraordinario, AvisoPago, AvisoResuelto, Avisos, AvisoSaldo } from '../types';
+import { RegistrarCobroDialog } from '@/features/ingresos-extraordinarios/components/dialogos';
 
 const ESTILOS = {
     rojo: 'border-red-200 bg-red-100 text-red-700',
@@ -143,6 +144,44 @@ function FilaCobro({ aviso, clientes }: { aviso: AvisoCobro; clientes: Cliente[]
                         )}
                     </li>
                 ))}
+            </ul>
+        </Fila>
+    );
+}
+
+// Un ingreso extraordinario con cuotas por cobrar: va con los cobros, sin cliente ni servicio.
+function FilaCobroExtraordinario({ aviso }: { aviso: AvisoCobroExtraordinario }) {
+    const hoy = hoyEnArgentina();
+    const primero = aviso.cuotas[0].vencimiento;
+    return (
+        <Fila
+            etiqueta={primero < hoy ? 'Cobro vencido' : primero === hoy ? 'Cobro vence hoy' : 'Cobro por vencer'}
+            estilo={situacionDe(primero, hoy).estilo}
+            titulo={
+                <span className="flex items-center gap-2">
+                    <Badge variant="outline" className="border-dashed px-1.5 text-[10px] font-normal text-muted-foreground">Extra</Badge>
+                    {aviso.titulo}
+                </span>
+            }
+            detalle={`${aviso.detalle}. Un ingreso cubre primero la cuota más antigua.`}
+            monto={formatCurrency(aviso.total, aviso.moneda)}
+        >
+            <ul className="space-y-2 rounded-md border p-3">
+                <li className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <ul className="text-xs text-muted-foreground">
+                        {aviso.cuotas.map((c) => (
+                            <li key={c.numero}>
+                                {situacionDe(c.vencimiento, hoy).texto}
+                                {c.total ? ` (cuota ${c.numero} de ${c.total})` : ''}: falta {formatCurrency(c.saldo, aviso.moneda)}
+                                {c.saldo < c.monto && ` de ${formatCurrency(c.monto, aviso.moneda)}`}
+                            </li>
+                        ))}
+                    </ul>
+                    <RegistrarCobroDialog
+                        ingreso={aviso.ingreso}
+                        trigger={<Button variant="outline" size="sm">Registrar ingreso</Button>}
+                    />
+                </li>
             </ul>
         </Fila>
     );
@@ -358,7 +397,9 @@ export function AvisosPanel({
     const tipos = vista === 'PROXIMOS' ? TIPOS.filter((t) => t.value !== 'SALDO') : TIPOS;
     const tipoElegido = tipos.some((t) => t.value === tipo) ? tipo : 'TODOS';
     const lista: Aviso[] = vista === 'PROXIMOS' ? proximos : pendientes;
-    const delTipo = (t: Tipo) => lista.filter((a) => t === 'TODOS' || a.tipo === t);
+    // Los ingresos extraordinarios se cuentan y se filtran con los cobros.
+    const delTipo = (t: Tipo) =>
+        lista.filter((a) => t === 'TODOS' || a.tipo === t || (t === 'COBRO' && a.tipo === 'EXTRAORDINARIO'));
 
     return (
         <div className="space-y-4">
@@ -392,6 +433,7 @@ export function AvisosPanel({
                     </p>
                     <Lista vacio={vista === 'PENDIENTES' ? 'No hay asuntos pendientes.' : 'No hay cobros ni pagos próximos.'}>
                         {delTipo(tipoElegido).map((aviso) => {
+                            if (aviso.tipo === 'EXTRAORDINARIO') return <FilaCobroExtraordinario key={aviso.clave} aviso={aviso} />;
                             if (aviso.tipo === 'COBRO') {
                                 return <FilaCobro key={aviso.clave} aviso={aviso} clientes={clientes} />;
                             }

@@ -67,6 +67,16 @@ export const ESTADO_STYLES: Record<
     label: "Saldada",
     className: "bg-green-100 text-green-700 border-green-200",
   },
+
+  // Ingresos extraordinarios
+  ANULADO: {
+    label: "Anulado",
+    className: "bg-gray-100 text-gray-600 border-gray-200",
+  },
+  SIN_VENCIMIENTO: {
+    label: "Sin Vencimiento",
+    className: "border-dashed text-muted-foreground",
+  },
 };
 
 export const TIPO_SERVICIO_LABELS: Record<string, string> = {

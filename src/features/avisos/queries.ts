@@ -7,6 +7,7 @@ import { getCargos, getCargosDelRequest } from '@/features/cargos/queries';
 import { getGastosFijos, getGastosFijosDelRequest } from '@/features/gastos/queries';
 import { hoyEnArgentina } from '@/features/services/calendario';
 import { getServicios, getServiciosDelRequest } from '@/features/services/queries';
+import { getIngresosExtraordinarios, getIngresosExtraordinariosDelRequest } from '@/features/ingresos-extraordinarios/queries';
 import { calcularAvisos, type DatosAvisos } from './motor';
 import type { AvisoResuelto, Avisos } from './types';
 
@@ -23,9 +24,10 @@ export async function getBlueVentaHoy(db: Consultable = pool): Promise<number | 
 export const getAvisos = cache(async (): Promise<Avisos> => {
     // Antes de consultar: si algo cambia en el medio, gana un cálculo posterior.
     const ahora = Date.now();
-    const [cargos, servicios, gastosFijos, CUENTA, CAJA_AHORRO, AHORRO, ARQ, blueVenta, cripto] = await Promise.all([
+    const [cargos, servicios, ingresosExtraordinarios, gastosFijos, CUENTA, CAJA_AHORRO, AHORRO, ARQ, blueVenta, cripto] = await Promise.all([
         getCargosDelRequest(),
         getServiciosDelRequest(),
+        getIngresosExtraordinariosDelRequest(),
         getGastosFijosDelRequest(),
         getMovimientosPorDia('CUENTA'),
         getMovimientosPorDia('CAJA_AHORRO'),
@@ -37,6 +39,7 @@ export const getAvisos = cache(async (): Promise<Avisos> => {
     const datos: DatosAvisos = {
         cargos,
         servicios,
+        ingresosExtraordinarios,
         gastosFijos,
         movimientos: { CUENTA, CAJA_AHORRO, AHORRO, ARQ },
         blueVenta,
@@ -52,6 +55,7 @@ export const getAvisos = cache(async (): Promise<Avisos> => {
 export async function leerAvisos(db: Consultable, cripto: CotizacionCripto | null): Promise<Avisos> {
     const cargos = await getCargos(db);
     const servicios = await getServicios(db);
+    const ingresosExtraordinarios = await getIngresosExtraordinarios(db);
     const gastosFijos = await getGastosFijos(db);
     const CUENTA = await getMovimientosPorDia('CUENTA', db);
     const CAJA_AHORRO = await getMovimientosPorDia('CAJA_AHORRO', db);
@@ -59,7 +63,7 @@ export async function leerAvisos(db: Consultable, cripto: CotizacionCripto | nul
     const ARQ = await getMovimientosPorDia('ARQ', db);
     const blueVenta = await getBlueVentaHoy(db);
     return calcularAvisos(
-        { cargos, servicios, gastosFijos, movimientos: { CUENTA, CAJA_AHORRO, AHORRO, ARQ }, blueVenta, cripto },
+        { cargos, servicios, ingresosExtraordinarios, gastosFijos, movimientos: { CUENTA, CAJA_AHORRO, AHORRO, ARQ }, blueVenta, cripto },
         hoyEnArgentina()
     );
 }

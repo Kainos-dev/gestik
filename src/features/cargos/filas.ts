@@ -4,6 +4,17 @@ import type { CobroProgramado } from '@/features/avisos/motor';
 import { inicioPeriodoDelCargo } from '@/features/services/calendario';
 import { nombreServicio, restanteDeCargo } from './services';
 import type { Cargo } from './types';
+import type { IngresoExtraordinario } from '@/features/ingresos-extraordinarios/types';
+
+// Un ingreso extraordinario que se muestra entre los cargos: de qué ingreso es y qué cuota.
+export interface OrigenExtraordinario {
+    ingreso: IngresoExtraordinario;
+    sinVencimiento: boolean;
+    cuota: { numero: number; total: number } | null;
+}
+
+// Los que no tienen fecha se ordenan al final de lo pendiente.
+export const FECHA_SIN_VENCIMIENTO = '9999-12-31';
 
 // Un renglón es un cargo real o un cobro programado, que todavía no tiene cargo
 // (el cron lo crea el día que corresponde cobrarlo). Nunca los dos a la vez.
@@ -23,6 +34,8 @@ export interface FilaDeCobro {
     cargo: Cargo | null; // null = programado
     // Sólo en los programados con saldo: por qué todavía no se puede cobrar.
     antes: string | null;
+    // Ingreso extraordinario (no hay cliente ni servicio): clienteId y servicioId quedan vacíos.
+    extraordinario: OrigenExtraordinario | null;
 }
 
 /** Los cargos y los cobros programados juntos, como los muestran Ingresos y el Panel Móvil. */
@@ -47,6 +60,7 @@ export function filasDeCobros(cargos: Cargo[], programados: CobroProgramado[]): 
             restante: restanteDeCargo(cargo),
             cargo,
             antes: null,
+            extraordinario: null,
         };
     });
 
@@ -76,9 +90,67 @@ export function filasDeCobros(cargos: Cargo[], programados: CobroProgramado[]): 
             restante: p.saldo,
             cargo: null,
             antes,
+            extraordinario: null,
         };
     });
     return [...reales, ...futuras];
+}
+
+/**
+ * Los ingresos extraordinarios como renglones de Cargos. Mismo criterio que los
+ * servicios: las cuotas que ya vencieron (cobradas o no), la próxima que falta
+ * cobrar y las futuras que ya se cobraron por adelantado. Un ingreso sin
+ * vencimiento es un solo renglón, que nunca figura vencido.
+ */
+export function filasDeIngresosExtraordinarios(ingresos: IngresoExtraordinario[], hoy: string): FilaDeCobro[] {
+    const filas: FilaDeCobro[] = [];
+    for (const ingreso of ingresos) {
+        if (ingreso.estado === 'ANULADO') continue;
+        const base = {
+            clienteId: '',
+            clienteNombre: ingreso.persona,
+            clienteColor: '',
+            servicioId: '',
+            servicioNombre: ingreso.concepto,
+            moneda: ingreso.moneda,
+            cargo: null,
+        };
+        if (ingreso.modalidad === 'SIN_VENCIMIENTO') {
+            filas.push({
+                ...base,
+                clave: `extra:${ingreso.id}`,
+                inicio: FECHA_SIN_VENCIMIENTO,
+                cobro: FECHA_SIN_VENCIMIENTO,
+                monto: ingreso.montoTotal,
+                cubierto: ingreso.cobrado,
+                restante: ingreso.restante,
+                antes: null,
+                extraordinario: { ingreso, sinVencimiento: true, cuota: null },
+            });
+            continue;
+        }
+        const proxima = ingreso.cuotas.find((c) => c.restante > 0);
+        for (const cuota of ingreso.cuotas) {
+            if (!(cuota.fecha <= hoy || cuota.restante === 0 || cuota === proxima)) continue;
+            filas.push({
+                ...base,
+                clave: `extra:${ingreso.id}:${cuota.numero}`,
+                inicio: cuota.fecha,
+                cobro: cuota.fecha,
+                monto: cuota.monto,
+                cubierto: cuota.cubierto,
+                restante: cuota.restante,
+                // Los cobros cubren primero lo más viejo: no se cobra una cuota con otra anterior pendiente.
+                antes: cuota.restante > 0 && proxima && cuota !== proxima ? 'Primero cobrá la cuota anterior' : null,
+                extraordinario: {
+                    ingreso,
+                    sinVencimiento: false,
+                    cuota: ingreso.modalidad === 'CUOTAS' ? { numero: cuota.numero, total: ingreso.cuotas.length } : null,
+                },
+            });
+        }
+    }
+    return filas;
 }
 
 /** Primero lo que falta cobrar, de lo más vencido a lo más lejano; después lo cobrado, lo último arriba. */

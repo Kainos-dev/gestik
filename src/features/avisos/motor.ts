@@ -32,10 +32,12 @@ import type {
     AvisoCobro,
     AvisoPago,
     AvisoSaldo,
+    AvisoCobroExtraordinario,
     Avisos,
     CobroDeAviso,
     ObligacionProxima,
 } from './types';
+import type { IngresoExtraordinario } from '@/features/ingresos-extraordinarios/types';
 
 // Lo que vence hasta tantos días después de hoy (inclusive; hoy es el día 0) va
 // a Pendientes, junto con lo vencido. Lo posterior, a Próximos. También es
@@ -51,6 +53,7 @@ export interface DatosAvisos {
     servicios: Servicio[];
     gastosFijos: GastoFijo[];
     movimientos: MovimientosPorCuenta;
+    ingresosExtraordinarios?: IngresoExtraordinario[];
     blueVenta: number | null; // sólo para un débito en dólares desde Mercado Pago
     cripto: CotizacionCripto | null; // sólo para ARQ
 }
@@ -268,6 +271,79 @@ export function avisosDeCobros(cargos: Cargo[], servicios: Servicio[], hoy: stri
             ),
             // Una clave con algo sin cobrar no está resuelta.
             resueltas: cobros.filter((c) => c.saldo === 0 && !sinCobrar.some((s) => s.clave === c.clave)).map((c) => c.clave),
+        },
+    };
+}
+
+// ─── Cobros de ingresos extraordinarios ─────────────────────────────────────
+
+/**
+ * Un aviso por ingreso extraordinario con cuotas (o pago único) sin cobrar: hasta
+ * "limite" (inclusive) en Pendientes y, si no tiene nada ahí, la siguiente cuota
+ * en Próximos. Las cuotas vencidas siguen en Pendientes mientras tengan saldo. Un
+ * ingreso sin vencimiento no tiene fecha: nunca está atrasado ni genera aviso.
+ */
+export function avisosDeIngresosExtraordinarios(ingresos: IngresoExtraordinario[], hoy: string) {
+    const limite = sumarDias(hoy, DIAS_ANTICIPACION);
+    const clave = (i: IngresoExtraordinario, fecha: string) => `${PREFIJO_PROXIMO}extra:${i.id}:${fecha}`;
+    const pendientes: AvisoCobroExtraordinario[] = [];
+    const proximos: AvisoCobroExtraordinario[] = [];
+    const resueltas: string[] = [];
+
+    for (const ingreso of ingresos) {
+        if (ingreso.estado === 'ANULADO' || ingreso.modalidad === 'SIN_VENCIMIENTO') continue;
+        const cuotaDeAviso = (c: IngresoExtraordinario['cuotas'][number]) => ({
+            numero: c.numero,
+            total: ingreso.modalidad === 'CUOTAS' ? ingreso.cuotas.length : null,
+            vencimiento: c.fecha,
+            monto: c.monto,
+            saldo: c.restante,
+        });
+        const sinCobrar = ingreso.cuotas.filter((c) => c.restante > 0);
+        resueltas.push(...ingreso.cuotas.filter((c) => c.restante === 0).map((c) => clave(ingreso, c.fecha)));
+        const cercanas = sinCobrar.filter((c) => c.fecha <= limite);
+        const posteriores = sinCobrar.filter((c) => c.fecha > limite);
+        const armar = (cuotas: typeof sinCobrar, claveAviso: string): AvisoCobroExtraordinario => {
+            const total = centavos(cuotas.reduce((t, c) => t + c.restante, 0));
+            const vencidas = cuotas.filter((c) => c.fecha < hoy);
+            const porVencer = cuotas.filter((c) => c.fecha >= hoy);
+            const parte = (lista: typeof cuotas, uno: string, varios: string) =>
+                lista.length === 0
+                    ? null
+                    : `${lista.length} ${lista.length === 1 ? uno : varios}: ${formatCurrency(centavos(lista.reduce((t, c) => t + c.restante, 0)), ingreso.moneda)}`;
+            return {
+                tipo: 'EXTRAORDINARIO',
+                clave: claveAviso,
+                nivel: cuotas[0].fecha <= hoy ? 'URGENTE' : 'ATENCION',
+                titulo: `${ingreso.persona} · ${ingreso.concepto}`,
+                detalle: [parte(vencidas, 'cuota vencida', 'cuotas vencidas'), parte(porVencer, 'cobro por vencer', 'cobros por vencer')]
+                    .filter((t) => t !== null)
+                    .join(' · '),
+                ingreso,
+                moneda: ingreso.moneda,
+                total,
+                cuotas: cuotas.map(cuotaDeAviso),
+            };
+        };
+        if (cercanas.length) {
+            pendientes.push(armar(cercanas, `cobro-extra:${ingreso.id}`));
+        } else if (posteriores.length) {
+            proximos.push(armar([posteriores[0]], `cobro-extra-proximo:${ingreso.id}`));
+        }
+    }
+    return {
+        pendientes,
+        proximos,
+        seguimiento: {
+            proximas: proximos.map(
+                (a): ObligacionProxima => ({
+                    clave: clave(a.ingreso, a.cuotas[0].vencimiento),
+                    tipo: 'COBRO',
+                    titulo: a.titulo,
+                    detalle: `Cobro del ${formatDate(a.cuotas[0].vencimiento)}: ${formatCurrency(a.cuotas[0].saldo, a.moneda)}`,
+                })
+            ),
+            resueltas,
         },
     };
 }
@@ -507,6 +583,7 @@ export function avisosDeSaldos(
 function fechaDeAviso(aviso: Aviso): string {
     if (aviso.tipo === 'PAGO') return aviso.vencimiento;
     if (aviso.tipo === 'SALDO') return aviso.situacion?.debitos[0]?.fecha ?? '';
+    if (aviso.tipo === 'EXTRAORDINARIO') return aviso.cuotas[0].vencimiento;
     return aviso.servicios.flatMap((s) => s.cobros.map((c) => c.vencimiento)).sort()[0];
 }
 
@@ -515,16 +592,17 @@ const porFecha = (a: Aviso, b: Aviso) =>
 
 export function calcularAvisos(datos: DatosAvisos, hoy: string, ahora = Date.now()): Avisos {
     const cobros = avisosDeCobros(datos.cargos, datos.servicios, hoy);
+    const extraordinarios = avisosDeIngresosExtraordinarios(datos.ingresosExtraordinarios ?? [], hoy);
     const pagos = avisosDePagos(datos.gastosFijos, hoy);
-    const pendientes: Aviso[] = [...cobros.pendientes, ...pagos.pendientes, ...avisosDeSaldos(datos, hoy)];
+    const pendientes: Aviso[] = [...cobros.pendientes, ...extraordinarios.pendientes, ...pagos.pendientes, ...avisosDeSaldos(datos, hoy)];
     return {
         pendientes: pendientes.sort(
             (a, b) => Number(b.nivel === 'URGENTE') - Number(a.nivel === 'URGENTE') || porFecha(a, b)
         ),
-        proximos: [...cobros.proximos, ...pagos.proximos].sort(porFecha),
+        proximos: [...cobros.proximos, ...extraordinarios.proximos, ...pagos.proximos].sort(porFecha),
         seguimiento: {
-            proximas: [...cobros.seguimiento.proximas, ...pagos.seguimiento.proximas],
-            resueltas: [...cobros.seguimiento.resueltas, ...pagos.seguimiento.resueltas],
+            proximas: [...cobros.seguimiento.proximas, ...extraordinarios.seguimiento.proximas, ...pagos.seguimiento.proximas],
+            resueltas: [...cobros.seguimiento.resueltas, ...extraordinarios.seguimiento.resueltas, ...pagos.seguimiento.resueltas],
         },
         calculadoAt: ahora,
     };
