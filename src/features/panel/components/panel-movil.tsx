@@ -46,7 +46,8 @@ export function PanelMovil({ hoy, avisos, clientes, cobros, pagos, deudas, saldo
     return (
         // Entra entero en la pantalla; en un teléfono muy chico, antes que esconder algo, se desplaza.
         <div className="mx-auto flex h-full max-w-md flex-col gap-2 overflow-y-auto">
-            <div className="flex shrink-0 items-center justify-between">
+            {/* pt-1: el contador sobresale de la campana y el desplazamiento del panel lo recortaba. */}
+            <div className="flex shrink-0 items-center justify-between pt-1">
                 <h1 className="text-lg font-semibold">Panel Móvil</h1>
                 <Link href="/avisos" aria-label={`Avisos: ${asuntos}`} className="relative mr-1 flex size-10 items-center justify-center rounded-full border">
                     <Bell className="size-5" />
@@ -88,12 +89,6 @@ export function PanelMovil({ hoy, avisos, clientes, cobros, pagos, deudas, saldo
                     </button>
                 ))}
             </div>
-
-            <Link href="/avisos" className="flex h-12 shrink-0 items-center gap-3 rounded-xl border bg-card px-3 text-sm active:bg-muted">
-                <Bell className="size-5 text-primary" />
-                <span className="min-w-0 flex-1 truncate">{asuntos}</span>
-                <ChevronRight className="size-4 text-muted-foreground" />
-            </Link>
 
             {abierta === 'INGRESO' && <HojaIngreso cobros={cobros} clientes={clientes} onCerrar={cerrar} />}
             {abierta === 'GASTO' && <HojaGasto onCerrar={cerrar} />}
