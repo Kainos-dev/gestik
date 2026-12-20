@@ -54,7 +54,7 @@ async function getMovimientos(hoy: string): Promise<Movimiento[]> {
            FROM pagos p JOIN clientes c ON c.id = p.cliente_id
            UNION ALL
            SELECT 'EXTRAORDINARIO', ic.id, ic.fecha, i.id, i.concepto || ' · ' || i.persona, NULL,
-                  ic.moneda::text, ic.monto, false, NULL
+                  COALESCE(ic.moneda_recibida, ic.moneda)::text, COALESCE(ic.monto_recibido, ic.monto), false, NULL
            FROM ingresos_extraordinarios_cobros ic JOIN ingresos_extraordinarios i ON i.id = ic.ingreso_id
            UNION ALL
            SELECT 'GASTO', g.id, (g.fecha AT TIME ZONE 'UTC')::date, g.categoria::text, g.descripcion, NULL,

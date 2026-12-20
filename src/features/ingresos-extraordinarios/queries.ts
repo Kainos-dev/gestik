@@ -25,6 +25,7 @@ export async function getIngresosExtraordinarios(db: Consultable = pool): Promis
                     SELECT json_agg(json_build_object(
                         'id', c.id, 'fecha', c.fecha::text, 'monto', c.monto, 'moneda', c.moneda,
                         'tipo_cambio', c.tipo_cambio, 'cuenta_destino', c.cuenta_destino, 'notas', c.notas,
+                        'monto_recibido', c.monto_recibido, 'moneda_recibida', c.moneda_recibida,
                         'pago_origen_id', c.pago_origen_id, 'created_at', c.created_at, 'version', c.updated_at::text
                     ) ORDER BY c.fecha, c.created_at, c.id)
                     FROM ingresos_extraordinarios_cobros c WHERE c.ingreso_id = ie.id
@@ -51,6 +52,8 @@ export function mapIngreso(r: any, hoy: string): IngresoExtraordinario {
         cuentaDestino: c.cuenta_destino,
         notas: c.notas,
         pagoOrigenId: c.pago_origen_id,
+        montoRecibido: c.monto_recibido === null ? null : Number(c.monto_recibido),
+        monedaRecibida: c.moneda_recibida,
         createdAt: new Date(c.created_at),
         version: c.version,
     }));
@@ -129,6 +132,8 @@ export async function getCobrosExtraordinariosAnulados(): Promise<CobroExtraordi
             cuentaDestino: r.cuenta_destino,
             notas: r.notas,
             pagoOrigenId: r.pago_origen_id,
+            montoRecibido: null,
+            monedaRecibida: null,
         },
     }));
 }

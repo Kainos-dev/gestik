@@ -338,11 +338,15 @@ export async function editarCobroExtraordinario(cobroId: string, version: string
     try {
         await client.query('BEGIN');
         const { rows: [cobro] } = await client.query(
-            `SELECT ingreso_id, monto, updated_at::text AS version FROM ingresos_extraordinarios_cobros WHERE id = $1 FOR UPDATE`, [cobroId]
+            `SELECT ingreso_id, monto, monto_recibido, updated_at::text AS version FROM ingresos_extraordinarios_cobros WHERE id = $1 FOR UPDATE`, [cobroId]
         );
         if (!cobro) {
             await client.query('ROLLBACK');
             return { ok: false, error: 'El cobro no existe o fue anulado' };
+        }
+        if (cobro.monto_recibido !== null) {
+            await client.query('ROLLBACK');
+            return { ok: false, error: 'Este cobro viene de un servicio convertido y se recibió en otra moneda que la acreditada: no se edita. Anulalo y registralo de nuevo.' };
         }
         if (cobro.version !== version) {
             await client.query('ROLLBACK');

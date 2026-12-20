@@ -7,6 +7,7 @@ import { getCargosDelRequest } from '@/features/cargos/queries';
 import { getServiciosDelRequest } from '@/features/services/queries';
 import { cobrosProgramados } from '@/features/avisos/motor';
 import { hoyEnArgentina } from '@/features/services/calendario';
+import { nombreServicio } from '@/features/cargos/services';
 import { getCobrosExtraordinariosAnulados, getIngresosExtraordinariosDelRequest } from '@/features/ingresos-extraordinarios/queries';
 import { IngresosExtraordinariosPanel } from '@/features/ingresos-extraordinarios/components/ingresos-extraordinarios-panel';
 import { PagosRecibidosPanel } from '@/features/pagos/components/pagos-recibidos-panel';
@@ -42,7 +43,15 @@ export default async function PagosPage() {
                 </TabsContent>
 
                 <TabsContent value="extraordinarios" className="space-y-4 pt-4">
-                    <IngresosExtraordinariosPanel ingresos={extraordinarios} />
+                    <IngresosExtraordinariosPanel
+                        ingresos={extraordinarios}
+                        servicios={servicios.map((s) => ({
+                            id: s.id,
+                            nombre: nombreServicio({ servicioTipo: s.tipo, servicioNombrePersonalizado: s.nombrePersonalizado }),
+                            clienteNombre: s.clienteNombre ?? '—',
+                            moneda: s.moneda,
+                        }))}
+                    />
                 </TabsContent>
 
                 <TabsContent value="recibidos" className="space-y-4 pt-4">

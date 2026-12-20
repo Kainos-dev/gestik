@@ -163,6 +163,7 @@ export async function getCargosProyectadosMeses(meses: Date[]): Promise<CargoFac
      JOIN clientes c ON c.id = s.cliente_id
      WHERE s.estado = 'ACTIVO'
        AND s.frecuencia != 'UNICO'
+       AND c.eliminado_at IS NULL AND s.convertido_at IS NULL
      ORDER BY c.nombre`
     );
 
@@ -241,7 +242,7 @@ export async function getKpis(): Promise<DashboardKpis> {
         // cada pantalla. Se reusa getTotalIngresosMes (finanzas/queries.ts)
         // en vez de repetir la query acá, para que no puedan desincronizarse.
         getTotalIngresosMes(),
-        pool.query(`SELECT COUNT(*) AS total FROM clientes WHERE estado = 'ACTIVO'`),
+        pool.query(`SELECT COUNT(*) AS total FROM clientes WHERE estado = 'ACTIVO' AND eliminado_at IS NULL`),
         // Sólo cargos ya VENCIDOS (vencimiento pasó y no se cubrieron del
         // todo) — no "todo lo que el cliente debe en total" (eso incluiría
         // cargos futuros que todavía ni vencen, como el ciclo del mes que
@@ -287,6 +288,7 @@ export async function getProximosVencimientos(): Promise<ProximoVencimiento[]> {
      FROM servicios s
      JOIN clientes c ON c.id = s.cliente_id
      WHERE s.estado = 'ACTIVO'
+       AND c.eliminado_at IS NULL AND s.convertido_at IS NULL
        AND s.proximo_vencimiento IS NOT NULL
        AND s.proximo_vencimiento <= CURRENT_DATE + INTERVAL '15 days'
        AND (s.fecha_fin IS NULL OR (s.proximo_vencimiento AT TIME ZONE 'UTC')::date <= s.fecha_fin)

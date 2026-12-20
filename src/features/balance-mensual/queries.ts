@@ -139,9 +139,9 @@ export function sqlMovimientos(cuenta: CuentaDeSaldo): string {
        -- cobró y entró a esta cuenta; crear la deuda nunca acredita nada.
        SELECT ic.id, 'INGRESO_EXTRAORDINARIO', ic.fecha,
               'Ingreso extraordinario de ' || ie.persona || ' · ' || ie.concepto,
-              ${esArq ? "CASE WHEN ic.moneda = 'USD' THEN 'USDC' ELSE 'ARS' END" : 'ic.moneda::text'},
-              ic.monto,
-              ${esArq ? '1' : `CASE WHEN ic.moneda = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('ic.fecha')} END`},
+              ${esArq ? "CASE WHEN COALESCE(ic.moneda_recibida, ic.moneda) = 'USD' THEN 'USDC' ELSE 'ARS' END" : 'COALESCE(ic.moneda_recibida, ic.moneda)::text'},
+              COALESCE(ic.monto_recibido, ic.monto),
+              ${esArq ? '1' : `CASE WHEN COALESCE(ic.moneda_recibida, ic.moneda) = 'ARS' THEN 1 ELSE ${sqlCotizacionBlueVenta('ic.fecha')} END`},
               1, ic.created_at
        FROM ingresos_extraordinarios_cobros ic
        JOIN ingresos_extraordinarios ie ON ie.id = ic.ingreso_id

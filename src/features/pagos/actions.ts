@@ -50,9 +50,10 @@ type Conversion = { ok: true; monto: number; moneda: Moneda; tipoCambio: number 
 async function resolverConversion(parsed: PagoParseado, anterior?: PagoAnterior): Promise<Conversion> {
     if (!parsed.servicioId) return { ok: true, monto: parsed.montoPagado, moneda: parsed.monedaPago, tipoCambio: null };
 
-    const { rows } = await pool.query(`SELECT moneda, cliente_id FROM servicios WHERE id = $1`, [parsed.servicioId]);
+    const { rows } = await pool.query(`SELECT s.moneda, s.cliente_id FROM servicios s JOIN clientes c ON c.id = s.cliente_id
+         WHERE s.id = $1 AND c.eliminado_at IS NULL AND s.convertido_at IS NULL`, [parsed.servicioId]);
     const servicio = rows[0];
-    if (!servicio) return { ok: false, error: 'El servicio no existe' };
+    if (!servicio) return { ok: false, error: 'El servicio no existe, fue convertido en un ingreso extraordinario o su cliente fue eliminado' };
     if (servicio.cliente_id !== parsed.clienteId) return { ok: false, error: 'El servicio no pertenece a ese cliente' };
     const monedaServicio: Moneda = servicio.moneda;
 
@@ -355,7 +356,7 @@ export async function restaurarPago(registroAnuladoId: string): Promise<Resultad
         const ctx = await client.query(
             `SELECT
          EXISTS (SELECT 1 FROM pagos WHERE id = $1) AS cobro_ya_activo,
-         EXISTS (SELECT 1 FROM clientes WHERE id = $2) AS cliente_existe,
+         EXISTS (SELECT 1 FROM clientes WHERE id = $2 AND eliminado_at IS NULL) AS cliente_existe,
          (SELECT moneda FROM servicios WHERE id = $3::text) AS servicio_moneda,
          (SELECT cliente_id FROM servicios WHERE id = $3::text) AS servicio_cliente_id,
          EXISTS (

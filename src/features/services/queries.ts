@@ -32,6 +32,7 @@ export async function getServicios(db: Consultable = pool): Promise<Servicio[]> 
     `SELECT ${COLUMNAS}, c.nombre AS cliente_nombre, c.color AS cliente_color
      FROM servicios s
      JOIN clientes c ON c.id = s.cliente_id
+     WHERE c.eliminado_at IS NULL AND s.convertido_at IS NULL
      ORDER BY c.nombre`,
   );
   // Por próxima renovación real (calculada, no la columna guardada); los que no tienen, al final.
@@ -47,7 +48,7 @@ export async function getServiciosByCliente(
   clienteId: string,
 ): Promise<Servicio[]> {
   const { rows } = await pool.query(
-    `SELECT ${COLUMNAS} FROM servicios s WHERE s.cliente_id = $1 ORDER BY s.fecha_inicio DESC`,
+    `SELECT ${COLUMNAS} FROM servicios s WHERE s.cliente_id = $1 AND s.convertido_at IS NULL ORDER BY s.fecha_inicio DESC`,
     [clienteId],
   );
   return rows.map(mapServicio);
@@ -58,7 +59,7 @@ export async function getServicioById(id: string): Promise<Servicio | null> {
     `SELECT ${COLUMNAS}, c.nombre AS cliente_nombre, c.color AS cliente_color
      FROM servicios s
      JOIN clientes c ON c.id = s.cliente_id
-     WHERE s.id = $1`,
+     WHERE s.id = $1 AND c.eliminado_at IS NULL AND s.convertido_at IS NULL`,
     [id],
   );
   return rows[0] ? mapServicio(rows[0]) : null;

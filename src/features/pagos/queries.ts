@@ -61,6 +61,7 @@ export async function getPagosAnulados(): Promise<PagoAnulado[]> {
      LEFT JOIN clientes c ON c.id = p.cliente_id
      LEFT JOIN servicios s ON s.id = p.servicio_id
      WHERE ra.tabla = 'pagos' AND ra.restaurado_at IS NULL
+       AND ra.cliente_eliminado_id IS NULL AND (c.id IS NULL OR c.eliminado_at IS NULL)
      ORDER BY ra.anulado_at DESC`
     );
     return rows.map(mapPagoAnulado);

@@ -422,7 +422,9 @@ const MAX_CICLOS_CATCH_UP = 24;
 
 export async function renovarServiciosVencidos() {
   const { rows } = await pool.query(
-    `SELECT id FROM servicios WHERE estado = 'ACTIVO' AND frecuencia != 'UNICO'`,
+    // Ni los de un cliente eliminado ni los convertidos en ingreso extraordinario generan cargos.
+    `SELECT s.id FROM servicios s JOIN clientes c ON c.id = s.cliente_id
+     WHERE s.estado = 'ACTIVO' AND s.frecuencia != 'UNICO' AND c.eliminado_at IS NULL AND s.convertido_at IS NULL`,
   );
   const hasta = new Date();
 

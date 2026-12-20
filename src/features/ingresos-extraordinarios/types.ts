@@ -26,6 +26,9 @@ export interface CobroExtraordinario {
     cuentaDestino: OrigenFondos;
     notas: string | null;
     pagoOrigenId: string | null;
+    // Sólo en cobros que vienen de un servicio convertido y se recibieron en otra moneda que la acreditada.
+    montoRecibido: number | null;
+    monedaRecibida: Moneda | null;
     createdAt: Date;
     version: string; // updated_at como texto, para detectar ediciones simultáneas
 }

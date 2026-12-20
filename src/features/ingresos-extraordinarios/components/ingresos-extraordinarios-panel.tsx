@@ -1,6 +1,7 @@
 // src/features/ingresos-extraordinarios/components/ingresos-extraordinarios-panel.tsx
 'use client';
 
+import { ConvertirServicioDialog, type ServicioConvertible } from './convertir-servicio-dialog';
 import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { ColumnDef } from '@tanstack/react-table';
@@ -157,7 +158,7 @@ function ResumenPendiente({ ingresos }: { ingresos: IngresoExtraordinario[] }) {
     );
 }
 
-export function IngresosExtraordinariosPanel({ ingresos }: { ingresos: IngresoExtraordinario[] }) {
+export function IngresosExtraordinariosPanel({ ingresos, servicios = [] }: { ingresos: IngresoExtraordinario[]; servicios?: ServicioConvertible[] }) {
     const [vista, setVista] = useState<Vista>('PENDIENTES');
     const VISTAS: { value: Vista; label: string }[] = [
         { value: 'PENDIENTES', label: 'Pendientes' },
@@ -189,7 +190,12 @@ export function IngresosExtraordinariosPanel({ ingresos }: { ingresos: IngresoEx
                         onChange={setVista}
                     />
                 }
-                acciones={<NuevoIngresoDialog />}
+                acciones={
+                    <div className="flex flex-wrap gap-2">
+                        <NuevoIngresoDialog />
+                        {servicios.length > 0 && <ConvertirServicioDialog servicios={servicios} />}
+                    </div>
+                }
             />
         </div>
     );
