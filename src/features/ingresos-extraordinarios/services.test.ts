@@ -91,3 +91,22 @@ describe('validarImporteDeCobro', () => {
         expect(validarImporteDeCobro(0.01, 100).ok).toBe(true);
     });
 });
+
+describe('equivalenteEnMonedaDelIngreso', () => {
+    it('convierte pesos a dólares con la cotización y redondea al centavo', async () => {
+        const { equivalenteEnMonedaDelIngreso } = await import('./services');
+        expect(equivalenteEnMonedaDelIngreso(150000, 1500, 500)).toBe(100);
+        expect(equivalenteEnMonedaDelIngreso(100000, 1500, 500)).toBe(66.67);
+    });
+    it('ajusta un centavo de redondeo al completar el total, pero no más', async () => {
+        const { equivalenteEnMonedaDelIngreso } = await import('./services');
+        expect(equivalenteEnMonedaDelIngreso(10000.5, 1500, 6.67)).toBe(6.67);
+        expect(equivalenteEnMonedaDelIngreso(15000, 1500, 9)).toBe(10); // pasa por más de un centavo: lo rechaza la validación
+    });
+    it('rechaza importes o cotizaciones inválidos', async () => {
+        const { equivalenteEnMonedaDelIngreso } = await import('./services');
+        expect(equivalenteEnMonedaDelIngreso(0, 1500, 10)).toBeNull();
+        expect(equivalenteEnMonedaDelIngreso(100, 0, 10)).toBeNull();
+        expect(equivalenteEnMonedaDelIngreso(1, 1500, 10)).toBeNull();
+    });
+});

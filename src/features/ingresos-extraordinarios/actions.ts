@@ -14,7 +14,8 @@ import {
     type CobroExtraordinarioInput,
     type IngresoExtraordinarioInput,
 } from './schema';
-import { calcularCalendario, validarImporteDeCobro } from './services';
+import { calcularCalendario, equivalenteEnMonedaDelIngreso, validarImporteDeCobro } from './services';
+import { resolverCotizacionBlue } from '@/lib/cotizacion-dolar';
 
 // Devuelven un resultado en vez de tirar: en producción Next.js reemplaza el
 // mensaje de un error tirado en un server action por uno genérico.
@@ -281,6 +282,15 @@ export async function registrarCobroExtraordinario(data: CobroExtraordinarioInpu
     const d = resultado.data;
     if (d.fecha > hoyEnArgentina()) return { ok: false, error: 'La fecha del cobro no puede ser futura: registrá el cobro cuando recibas el dinero.' };
 
+    // Un ingreso en dólares cobrado en pesos usa el blue venta del día del cobro (igual que los
+    // servicios). Se resuelve antes de abrir la transacción: puede consultar la API.
+    let tipoCambioBlue: number | null = null;
+    if (d.monedaPago === 'ARS') {
+        const cotizacion = await resolverCotizacionBlue(d.fecha);
+        if (!cotizacion.ok) return cotizacion;
+        tipoCambioBlue = cotizacion.venta;
+    }
+
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -289,13 +299,29 @@ export async function registrarCobroExtraordinario(data: CobroExtraordinarioInpu
             await client.query('ROLLBACK');
             return { ok: false, error: 'El ingreso no existe o está anulado' };
         }
-        const errorCuenta = validarCuenta(ingreso.moneda, d.cuentaDestino);
+        const monedaPago = d.monedaPago ?? ingreso.moneda;
+        const enOtraMoneda = monedaPago !== ingreso.moneda;
+        if (enOtraMoneda && !(ingreso.moneda === 'USD' && monedaPago === 'ARS')) {
+            await client.query('ROLLBACK');
+            return { ok: false, error: 'Sólo un ingreso pactado en dólares se puede cobrar en pesos.' };
+        }
+        const errorCuenta = validarCuenta(monedaPago, d.cuentaDestino);
         if (errorCuenta) {
             await client.query('ROLLBACK');
             return { ok: false, error: errorCuenta };
         }
         const restante = (centavos(ingreso.monto_total) - centavos(ingreso.cobrado)) / 100;
-        const importe = validarImporteDeCobro(d.monto, restante);
+        // Lo que se acredita al ingreso, en su moneda.
+        let acreditado = d.monto;
+        if (enOtraMoneda) {
+            const equivalente = equivalenteEnMonedaDelIngreso(d.monto, tipoCambioBlue!, restante);
+            if (equivalente === null) {
+                await client.query('ROLLBACK');
+                return { ok: false, error: 'El importe es demasiado chico para acreditar al ingreso' };
+            }
+            acreditado = equivalente;
+        }
+        const importe = validarImporteDeCobro(acreditado, restante);
         if (!importe.ok) {
             await client.query('ROLLBACK');
             return importe;
@@ -303,7 +329,7 @@ export async function registrarCobroExtraordinario(data: CobroExtraordinarioInpu
         // El mismo cobro dos veces seguidas es casi seguro un doble envío.
         const duplicado = await client.query(
             `SELECT 1 FROM ingresos_extraordinarios_cobros
-             WHERE ingreso_id = $1 AND fecha = $2 AND monto = $3 AND cuenta_destino = $4
+             WHERE ingreso_id = $1 AND fecha = $2 AND COALESCE(monto_recibido, monto) = $3 AND cuenta_destino = $4
                AND created_at > now() - $5::interval LIMIT 1`,
             [d.ingresoId, d.fecha, d.monto, d.cuentaDestino, VENTANA_DUPLICADO]
         );
@@ -312,9 +338,11 @@ export async function registrarCobroExtraordinario(data: CobroExtraordinarioInpu
             return { ok: false, error: 'Ese mismo cobro ya se registró hace instantes. Revisá el historial antes de cargarlo de nuevo.' };
         }
         const { rows } = await client.query(
-            `INSERT INTO ingresos_extraordinarios_cobros (ingreso_id, fecha, monto, moneda, cuenta_destino, notas)
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-            [d.ingresoId, d.fecha, d.monto, ingreso.moneda, d.cuentaDestino, d.notas ?? null]
+            `INSERT INTO ingresos_extraordinarios_cobros
+               (ingreso_id, fecha, monto, moneda, tipo_cambio, monto_recibido, moneda_recibida, cuenta_destino, notas)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+            [d.ingresoId, d.fecha, acreditado, ingreso.moneda, enOtraMoneda ? tipoCambioBlue : null,
+             enOtraMoneda ? d.monto : null, enOtraMoneda ? monedaPago : null, d.cuentaDestino, d.notas ?? null]
         );
         await client.query('COMMIT');
         revalidar();
@@ -346,7 +374,7 @@ export async function editarCobroExtraordinario(cobroId: string, version: string
         }
         if (cobro.monto_recibido !== null) {
             await client.query('ROLLBACK');
-            return { ok: false, error: 'Este cobro viene de un servicio convertido y se recibió en otra moneda que la acreditada: no se edita. Anulalo y registralo de nuevo.' };
+            return { ok: false, error: 'Este cobro se recibió en otra moneda que la del ingreso (con su cotización): no se edita. Anulalo y registralo de nuevo.' };
         }
         if (cobro.version !== version) {
             await client.query('ROLLBACK');

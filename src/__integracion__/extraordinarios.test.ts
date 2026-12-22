@@ -219,6 +219,65 @@ describe.skipIf(!url)('Ingresos extraordinarios, clientes eliminados y conversi�
         expect((await clientesActions.restaurarCliente(c)).ok).toBe(false);
     });
 
+    it('un ingreso en dólares se cobra en pesos con el blue del día, parcial y total, sin tocar otras cuentas', async () => {
+        el('2027-03-12');
+        await pool.query(`INSERT INTO cotizaciones_dolar_blue (fecha, compra, venta) VALUES ('2027-03-12', 1400, 1500) ON CONFLICT (fecha) DO UPDATE SET venta = 1500`);
+        const id = await crear({ moneda: 'USD', montoTotal: '300', modalidad: 'SIN_VENCIMIENTO', cuotas: undefined, fechaPrimeraCuota: undefined });
+        const [a0, m0] = [await ahorro(), await mp()];
+        // Pesos a Efectivo/Caja de Ahorro sí; el dólar sigue sin poder entrar ahí.
+        expect((await ie.registrarCobroExtraordinario({ ingresoId: id, monto: '150000', monedaPago: 'ARS', fecha: '2027-03-12', cuentaDestino: 'AHORRO' })).ok).toBe(true);
+        expect(await ahorro()).toBe(a0 + 150000); // entra lo realmente recibido, en pesos
+        let i = await leer(id);
+        expect(i).toMatchObject({ cobrado: 100, restante: 200 });
+        expect(i.cobros[0]).toMatchObject({ monto: 100, moneda: 'USD', tipoCambio: 1500, montoRecibido: 150000, monedaRecibida: 'ARS' });
+        expect((await ie.registrarCobroExtraordinario({ ingresoId: id, monto: '10', monedaPago: 'USD', fecha: '2027-03-12', cuentaDestino: 'AHORRO' })).ok).toBe(false);
+        // Completar el total: 200 USD = 300.000 pesos; más de eso se rechaza.
+        expect((await ie.registrarCobroExtraordinario({ ingresoId: id, monto: '400000', monedaPago: 'ARS', fecha: '2027-03-12', cuentaDestino: 'CUENTA' })).ok).toBe(false);
+        expect((await ie.registrarCobroExtraordinario({ ingresoId: id, monto: '300000', monedaPago: 'ARS', fecha: '2027-03-12', cuentaDestino: 'CUENTA' })).ok).toBe(true);
+        expect(await mp()).toBe(m0 + 300000);
+        i = await leer(id);
+        expect(i).toMatchObject({ cobrado: 300, restante: 0, estado: 'SALDADO' });
+        // La cotización histórica se conserva aunque el dólar cambie, y el mismo cobro en dólares sigue funcionando.
+        await pool.query(`UPDATE cotizaciones_dolar_blue SET venta = 2000 WHERE fecha = '2027-03-12'`);
+        expect((await leer(id)).cobros.map((c) => c.tipoCambio)).toEqual([1500, 1500]);
+        await pool.query(`UPDATE cotizaciones_dolar_blue SET venta = 1500 WHERE fecha = '2027-03-12'`);
+        const id2 = await crear({ moneda: 'USD', montoTotal: '50', modalidad: 'SIN_VENCIMIENTO', cuotas: undefined, fechaPrimeraCuota: undefined });
+        expect((await cobrar(id2, '50', '2027-03-12', 'CUENTA')).ok).toBe(true);
+        expect(await mp()).toBe(m0 + 300000 + 50 * 1500);
+    });
+
+    it('restaurar un cliente no genera cargos del tiempo eliminado y respeta los servicios desactivados', async () => {
+        el('2027-03-12');
+        const c = await cliente();
+        for (const tipo of ['SEO', 'HOSTING']) {
+            await servicios.crearServicio({
+                clienteId: c, tipo, precio: 1000, moneda: 'ARS', frecuencia: 'MENSUAL',
+                fechaInicio: dia('2027-03-10'), venceFinDeMes: false, fechaFin: null,
+            } as never);
+        }
+        await servicios.renovarServiciosVencidos();
+        const { rows: [{ id: hosting }] } = await pool.query(`SELECT id FROM servicios WHERE cliente_id = $1 AND tipo = 'HOSTING'`, [c]);
+        await pool.query(`INSERT INTO periodos_desactivacion (servicio_id, desde, hasta) VALUES ($1, '2027-03-11', NULL)`, [hosting]);
+        const cargos = async (tipo: string) =>
+            (await pool.query(`SELECT count(*)::int AS n FROM cargos g JOIN servicios s ON s.id = g.servicio_id WHERE g.cliente_id = $1 AND s.tipo = $2 AND g.retirado_at IS NULL`, [c, tipo])).rows[0].n;
+        const [seo0, host0] = [await cargos('SEO'), await cargos('HOSTING')];
+
+        expect((await clientesActions.eliminarCliente(c, 'prueba', false)).ok).toBe(true);
+        const previa = await clientesActions.obtenerResumenRestauracion(c);
+        expect(previa!.serviciosQueReanudan.map((s) => s.nombre)).toHaveLength(1);
+        expect(previa!.serviciosQueSiguenInactivos).toHaveLength(1);
+
+        el('2027-07-12'); // pasaron cuatro meses eliminado
+        expect((await clientesActions.restaurarCliente(c)).ok).toBe(true);
+        await servicios.renovarServiciosVencidos();
+        expect(await cargos('SEO')).toBe(seo0); // nada atrasado
+        expect(await cargos('HOSTING')).toBe(host0); // sigue desactivado
+        el('2027-08-11');
+        await servicios.renovarServiciosVencidos();
+        expect(await cargos('SEO')).toBe(seo0 + 1); // retoma con su programación habitual
+        expect(await cargos('HOSTING')).toBe(host0);
+    });
+
     it('Caja de Ahorro es independiente de Efectivo; una transferencia no es ingreso y no cambia el total', async () => {
         el('2027-03-12');
         const [a0, e0, m0] = [await ahorro(), await efectivo(), await mp()];

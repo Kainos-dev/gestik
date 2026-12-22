@@ -77,14 +77,14 @@ export const up = (pgm) => {
     // registros_anulados admite ahora también los cobros extraordinarios.
     pgm.sql(`ALTER TABLE registros_anulados DROP CONSTRAINT IF EXISTS registros_anulados_tabla_check`);
     pgm.sql(`ALTER TABLE registros_anulados ADD CONSTRAINT registros_anulados_tabla_check
-             CHECK (tabla IN ('pagos', 'ingresos_extraordinarios_cobros'))`);
+             CHECK (tabla IN ('pagos', 'gastos', 'ingresos_extraordinarios_cobros'))`);
 };
 
 export const down = (pgm) => {
     // OJO: los cobros extraordinarios anulados se pierden con las tablas.
     pgm.sql(`DELETE FROM registros_anulados WHERE tabla = 'ingresos_extraordinarios_cobros'`);
     pgm.sql(`ALTER TABLE registros_anulados DROP CONSTRAINT IF EXISTS registros_anulados_tabla_check`);
-    pgm.sql(`ALTER TABLE registros_anulados ADD CONSTRAINT registros_anulados_tabla_check CHECK (tabla IN ('pagos'))`);
+    pgm.sql(`ALTER TABLE registros_anulados ADD CONSTRAINT registros_anulados_tabla_check CHECK (tabla IN ('pagos', 'gastos'))`);
     pgm.dropTable('ingresos_extraordinarios_cobros');
     pgm.dropTable('ingresos_extraordinarios_cuotas');
     pgm.dropTable('ingresos_extraordinarios');

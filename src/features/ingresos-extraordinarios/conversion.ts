@@ -28,6 +28,9 @@ export const ConversionSchema = z.object({
     cuotasRestantes: z.preprocess((v) => (v === '' || v == null ? undefined : Number(v)), z.number().optional().catch(undefined)),
     fechaPrimeraCuota: z.preprocess(vacioAUndefined, fechaIso('Fecha de la primera cuota inválida').optional()),
     fechaVencimiento: z.preprocess(vacioAUndefined, fechaIso('Fecha de vencimiento inválida').optional()),
+    // Para comprobar el plan: si se completan, la vista previa y la confirmación exigen que coincidan.
+    totalAcordado: z.preprocess(vacioAUndefined, zImporte({ mensaje: 'El total acordado debe ser mayor a 0' }).optional()),
+    cuotasAcordadas: z.preprocess((v) => (v === '' || v == null ? undefined : Number(v)), z.number().optional().catch(undefined)),
     notas: z.preprocess(vacioAUndefined, z.string().trim().max(2000).optional()),
 });
 export type ConversionInput = z.input<typeof ConversionSchema>;
@@ -80,6 +83,8 @@ export type PlanConversion =
           moneda: Moneda;
           cuotas: CuotaConvertida[];
           cobros: CobroConvertido[];
+          // De dónde sale el total: lo ya facturado (cargos), lo cobrado, lo pendiente de esos cargos y lo que falta programar.
+          desglose: { cargos: number; facturado: number; cobrado: number; pendienteDeCargos: number; aProgramar: number; cuotasExistentes: number; cuotasNuevas: number };
           avisos: string[];
       }
     | { ok: false; error: string };
@@ -132,6 +137,16 @@ export function planearConversion(servicio: ServicioParaConvertir, d: Conversion
 
     const cubiertos = cubrirCuotas(calendario.map((c) => c.monto), cobrado);
     const cuotas = calendario.map((c, i) => ({ ...c, cubierto: cubiertos[i] }));
+    const sumaCuotas = redondear(cuotas.reduce((t, c) => t + c.monto, 0));
+    if (cuotas.length > 0 && Math.abs(sumaCuotas - total) > 0.004) {
+        return { ok: false, error: `Las cuotas suman ${sumaCuotas} y el total es ${total}: revisá los importes.` };
+    }
+    if (d.cuotasAcordadas !== undefined && modalidad === 'CUOTAS' && cuotas.length !== d.cuotasAcordadas) {
+        return { ok: false, error: `El plan tiene ${cuotas.length} cuotas y esperabas ${d.cuotasAcordadas}: ajustá las cuotas que faltan.` };
+    }
+    if (d.totalAcordado !== undefined && Math.abs(total - d.totalAcordado) > 0.004) {
+        return { ok: false, error: `El plan suma ${total} y el total acordado es ${d.totalAcordado}: ajustá el monto restante.` };
+    }
 
     const cobros: CobroConvertido[] = servicio.pagos.map((p) => {
         const distinto = p.monedaPago !== servicio.moneda || Math.abs(p.montoPagado - p.monto) > 0.004;
@@ -154,5 +169,15 @@ export function planearConversion(servicio: ServicioParaConvertir, d: Conversion
     if (cobros.some((c) => c.fecha > hoyEnArgentina())) {
         avisos.push('Hay cobros con fecha futura: se conservan igual.');
     }
-    return { ok: true, total, cobrado, restante: redondear(Math.max(0, total - cobrado)), moneda: servicio.moneda, cuotas, cobros, avisos };
+    const pendienteDeCargos = redondear(Math.max(0, facturado - cobrado));
+    const desglose = {
+        cargos: cargos.length,
+        facturado,
+        cobrado,
+        pendienteDeCargos,
+        aProgramar: resto,
+        cuotasExistentes: cuotas.filter((c) => c.origen === 'CARGO').length,
+        cuotasNuevas: cuotas.filter((c) => c.origen === 'NUEVA').length,
+    };
+    return { ok: true, total, cobrado, restante: redondear(Math.max(0, total - cobrado)), moneda: servicio.moneda, cuotas, cobros, desglose, avisos };
 }

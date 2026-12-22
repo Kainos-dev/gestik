@@ -5,7 +5,9 @@ import { z } from 'zod';
 import { revalidatePath } from 'next/cache';
 import { pool } from '@/lib/db';
 import { refrescarAvisos } from '@/features/avisos/refrescar';
-import { calcularResumenEliminacion, type ResumenEliminacion } from './eliminacion';
+import { hoyEnArgentina } from '@/features/services/calendario';
+import { insertarPeriodo } from '@/features/vigencia/db';
+import { calcularResumenEliminacion, calcularResumenRestauracion, type ResumenEliminacion, type ResumenRestauracion } from './eliminacion';
 
 // Eliminar un cliente es LÓGICO, transaccional y reversible: no se borra ninguna
 // fila. Sus ingresos (pagos) se archivan en registros_anulados con el mismo
@@ -27,6 +29,11 @@ function revalidar() {
 /** Lo que se va a ver antes de confirmar. Sólo lee. */
 export async function obtenerResumenEliminacion(clienteId: string): Promise<ResumenEliminacion | null> {
     return calcularResumenEliminacion(pool, clienteId);
+}
+
+/** Lo que va a pasar al restaurar. Sólo lee. */
+export async function obtenerResumenRestauracion(clienteId: string): Promise<ResumenRestauracion | null> {
+    return calcularResumenRestauracion(pool, clienteId, hoyEnArgentina());
 }
 
 export async function eliminarCliente(clienteId: string, motivo: string, confirmoCobros: boolean): Promise<Resultado> {
@@ -102,7 +109,18 @@ export async function restaurarCliente(clienteId: string): Promise<Resultado> {
             await client.query('ROLLBACK');
             return { ok: false, error: 'Ese cliente no está eliminado' };
         }
+        const hoy = hoyEnArgentina();
+        const resumen = (await calcularResumenRestauracion(client, clienteId, hoy))!;
+        const { rows: [{ desde }] } = await client.query(
+            `SELECT (eliminado_at AT TIME ZONE 'UTC')::date::text AS desde FROM clientes_eliminados WHERE id = $1`, [log.id]
+        );
         await client.query(`UPDATE clientes SET eliminado_at = NULL, updated_at = now() WHERE id = $1`, [clienteId]);
+        // Los servicios activos retoman desde hoy: el tiempo que estuvo eliminado cuenta como
+        // desactivado, así el cron no genera cargos de ese período (ver vigencia/periodos.ts).
+        // Los que ya estaban desactivados, pausados o convertidos no se tocan.
+        for (const s of resumen.serviciosQueReanudan) {
+            if (desde < hoy) await insertarPeriodo(client, 'servicio_id', s.id, { desde, hasta: hoy });
+        }
         // Sólo los cargos que retiró la eliminación: los que ya estaban retirados siguen así.
         await client.query(
             `UPDATE cargos SET retirado_at = NULL, updated_at = now()

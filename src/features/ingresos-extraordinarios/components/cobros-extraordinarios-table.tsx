@@ -40,7 +40,7 @@ const columnas: ColumnDef<FilaCobro>[] = [
     },
     { id: 'persona', header: 'Persona', accessorFn: (f) => f.ingreso.persona, cell: ({ row }) => row.original.ingreso.persona },
     { id: 'concepto', header: 'Concepto', accessorFn: (f) => f.ingreso.concepto, cell: ({ row }) => <span className="block min-w-24 whitespace-normal">{row.original.ingreso.concepto}</span> },
-    { id: 'monto', header: 'Monto', cell: ({ row }) => formatCurrency(row.original.cobro.monto, row.original.cobro.moneda) },
+    { id: 'monto', header: 'Monto', cell: ({ row }) => { const c = row.original.cobro; return <span>{formatCurrency(c.monto, c.moneda)}{c.montoRecibido !== null && c.monedaRecibida && <span className="block text-xs text-muted-foreground">recibido {formatCurrency(c.montoRecibido, c.monedaRecibida)}</span>}</span>; } },
     { id: 'cuenta', header: 'Ingresó En', cell: ({ row }) => ORIGEN_FONDOS_LABELS[row.original.cobro.cuentaDestino] },
     {
         id: 'acciones',

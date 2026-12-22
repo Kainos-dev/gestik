@@ -45,11 +45,13 @@ export function ConvertirServicioDialog({ servicios }: { servicios: ServicioConv
     const [cuotasRestantes, setCuotasRestantes] = useState('');
     const [fechaPrimeraCuota, setFechaPrimeraCuota] = useState('');
     const [fechaVencimiento, setFechaVencimiento] = useState('');
+    const [totalAcordado, setTotalAcordado] = useState('');
+    const [cuotasAcordadas, setCuotasAcordadas] = useState('');
     const [previa, setPrevia] = useState<ResultadoPrevia | null>(null);
     const [isPending, startTransition] = useTransition();
 
     const servicio = servicios.find((s) => s.id === servicioId);
-    const datos = () => ({ servicioId, modalidad, categoria, persona, concepto, montoRestante, cuotasRestantes, fechaPrimeraCuota, fechaVencimiento });
+    const datos = () => ({ servicioId, modalidad, categoria, persona, concepto, montoRestante, cuotasRestantes, fechaPrimeraCuota, fechaVencimiento, totalAcordado, cuotasAcordadas });
 
     function reiniciar() {
         setServicioId('');
@@ -61,6 +63,8 @@ export function ConvertirServicioDialog({ servicios }: { servicios: ServicioConv
         setCuotasRestantes('');
         setFechaPrimeraCuota('');
         setFechaVencimiento('');
+        setTotalAcordado('');
+        setCuotasAcordadas('');
         setPrevia(null);
     }
 
@@ -183,6 +187,21 @@ export function ConvertirServicioDialog({ servicios }: { servicios: ServicioConv
                                 </p>
                             </div>
 
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="conv-total">Total acordado (para comprobar)</Label>
+                                    <Input id="conv-total" type="text" inputMode="decimal" autoComplete="off" value={totalAcordado}
+                                        placeholder="Opcional" onChange={(e) => cambia(setTotalAcordado)(e.target.value)} />
+                                </div>
+                                {modalidad === 'CUOTAS' && (
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="conv-cuotas-total">Cuotas acordadas en total (para comprobar)</Label>
+                                        <Input id="conv-cuotas-total" type="text" inputMode="numeric" autoComplete="off" value={cuotasAcordadas}
+                                            placeholder="Ej: 12" onChange={(e) => cambia(setCuotasAcordadas)(e.target.value)} />
+                                    </div>
+                                )}
+                            </div>
+
                             {modalidad === 'CUOTAS' && (
                                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                     <div className="space-y-1.5">
@@ -210,12 +229,18 @@ export function ConvertirServicioDialog({ servicios }: { servicios: ServicioConv
                     {previa?.ok && (
                         <div className="space-y-3 rounded-md border p-3 text-sm">
                             <p className="font-medium">Vista previa</p>
-                            <p>
-                                {previa.servicio.clienteNombre} · {previa.servicio.nombre} → total{' '}
-                                <span className="font-medium">{formatCurrency(previa.plan.total, previa.plan.moneda)}</span>, ya cobrado{' '}
-                                <span className="font-medium">{formatCurrency(previa.plan.cobrado, previa.plan.moneda)}</span>, pendiente{' '}
-                                <span className="font-medium">{formatCurrency(previa.plan.restante, previa.plan.moneda)}</span>
-                            </p>
+                            <p>{previa.servicio.clienteNombre} · {previa.servicio.nombre}</p>
+                            <ul className="space-y-0.5 rounded border bg-muted/30 p-2 text-xs">
+                                <li>Cargos ya generados: {previa.plan.desglose.cargos} por {formatCurrency(previa.plan.desglose.facturado, previa.plan.moneda)}</li>
+                                <li>Ya cobrado: {formatCurrency(previa.plan.desglose.cobrado, previa.plan.moneda)}</li>
+                                <li>Pendiente de esos cargos: {formatCurrency(previa.plan.desglose.pendienteDeCargos, previa.plan.moneda)}</li>
+                                <li>Falta programar (cuotas nuevas): {formatCurrency(previa.plan.desglose.aProgramar, previa.plan.moneda)}</li>
+                                <li className="font-medium">
+                                    Total del ingreso: {formatCurrency(previa.plan.total, previa.plan.moneda)} en {previa.plan.cuotas.length} cuotas
+                                    {previa.plan.cuotas.length > 0 && ` (${previa.plan.desglose.cuotasExistentes} existentes + ${previa.plan.desglose.cuotasNuevas} nuevas)`}
+                                    {' · '}pendiente {formatCurrency(previa.plan.restante, previa.plan.moneda)}
+                                </li>
+                            </ul>
                             {previa.plan.cuotas.length > 0 && (
                                 <table className="w-full text-xs">
                                     <thead className="text-left text-muted-foreground">

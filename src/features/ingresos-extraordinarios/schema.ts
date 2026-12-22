@@ -77,6 +77,9 @@ export const CobroExtraordinarioSchema = z.object({
     monto: zImporte({ mensaje: 'El importe debe ser mayor a 0' }),
     fecha: z.iso.date('Fecha inválida'),
     cuentaDestino: z.enum(ORIGENES_FONDOS, { error: 'Elegí la cuenta de destino' }),
+    // Moneda en la que se recibió el dinero ("monto" va en ésta). Vacío = la del ingreso.
+    // Un ingreso en dólares se puede cobrar en pesos: la cotización la pone el servidor.
+    monedaPago: z.preprocess((v) => (v === '' ? undefined : v), z.enum(MONEDAS).optional()),
     notas: optionalString(2000),
 });
 

@@ -229,7 +229,7 @@ export function HistorialIngresoDialog({ ingreso }: { ingreso: IngresoExtraordin
                             {ingreso.cobros.map((c) => (
                                 <li key={c.id} className="flex items-center gap-2 py-2">
                                     <div className="min-w-0 flex-1">
-                                        <p className="font-medium tabular-nums">{formatCurrency(c.monto, c.moneda)}</p>
+                                        <p className="font-medium tabular-nums">{formatCurrency(c.monto, c.moneda)}{c.montoRecibido !== null && c.monedaRecibida && <span className="ml-1 text-xs font-normal text-muted-foreground">(recibido {formatCurrency(c.montoRecibido, c.monedaRecibida)}{c.tipoCambio ? ` a ${formatCurrency(c.tipoCambio, 'ARS')}` : ''})</span>}</p>
                                         <p className="text-xs text-muted-foreground">
                                             {formatDate(c.fecha)} · {ORIGEN_FONDOS_LABELS[c.cuentaDestino]}{c.notas ? ` · ${c.notas}` : ''}
                                             {c.pagoOrigenId ? ' · pasado desde un servicio' : ''}

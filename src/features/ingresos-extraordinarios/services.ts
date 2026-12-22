@@ -98,3 +98,18 @@ export function validarImporteDeCobro(importe: number, restante: number): { ok: 
     }
     return { ok: true };
 }
+
+/**
+ * Cuántos dólares cubre un cobro recibido en pesos, con la misma cuenta que los
+ * servicios (pesos / blue venta, redondeado al centavo; ver calcularEquivalenteUsd).
+ * Si el redondeo pasa de lo que falta por un centavo (cobro "completar total"),
+ * se toma lo que falta: así el saldo cierra en 0 y no queda un centavo suelto.
+ * null = importe o cotización inválidos.
+ */
+export function equivalenteEnMonedaDelIngreso(montoPesos: number, cotizacion: number, restante: number): number | null {
+    if (!Number.isFinite(montoPesos) || montoPesos <= 0) return null;
+    if (!Number.isFinite(cotizacion) || cotizacion <= 0) return null;
+    const equivalente = redondear(montoPesos / cotizacion);
+    if (!(equivalente >= 0.01)) return null;
+    return equivalente > restante && equivalente - restante <= 0.01 ? redondear(restante) : equivalente;
+}
