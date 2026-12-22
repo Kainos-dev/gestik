@@ -11,8 +11,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { ORIGEN_FONDOS_LABELS } from '@/lib/constants';
 import { formatCurrency } from '@/lib/moneda';
-import { eliminarCliente, obtenerResumenEliminacion, obtenerResumenRestauracion, restaurarCliente } from '../actions-eliminacion';
-import type { ResumenEliminacion, ResumenRestauracion, MontoPorMoneda } from '../eliminacion';
+import { eliminarCliente, obtenerResumenEliminacion } from '../actions-eliminacion';
+import type { ResumenEliminacion, MontoPorMoneda } from '../eliminacion';
 import type { Cliente } from '../types';
 
 const texto = (montos: MontoPorMoneda[]) =>
@@ -60,7 +60,7 @@ export function EliminarClienteDialog({ cliente }: { cliente: Cliente }) {
                     toast.error(resultado.error);
                     return;
                 }
-                toast.success('Cliente eliminado. Se puede restaurar desde «Clientes Eliminados».');
+                toast.success('Cliente eliminado');
                 setOpen(false);
                 router.refresh();
             } catch (error) {
@@ -83,7 +83,7 @@ export function EliminarClienteDialog({ cliente }: { cliente: Cliente }) {
                 <DialogHeader>
                     <DialogTitle>{paso === 1 ? 'Eliminar Cliente' : 'Confirmá Otra Vez'}</DialogTitle>
                     <DialogDescription>
-                        {cliente.nombre}. No se borra nada: se puede restaurar después.
+                        {cliente.nombre}. Esta acción no se puede deshacer desde Gestik.
                     </DialogDescription>
                 </DialogHeader>
 
@@ -176,93 +176,6 @@ export function EliminarClienteDialog({ cliente }: { cliente: Cliente }) {
                                 ? 'Sí, Eliminar y Descontar el Dinero'
                                 : 'Eliminar Cliente'}
                     </Button>
-                </div>
-            </DialogContent>
-        </Dialog>
-    );
-}
-
-export function RestaurarClienteButton({ clienteId }: { clienteId: string }) {
-    const router = useRouter();
-    const [open, setOpen] = useState(false);
-    const [resumen, setResumen] = useState<ResumenRestauracion | null>(null);
-    const [cargando, setCargando] = useState(false);
-    const [isPending, startTransition] = useTransition();
-
-    async function abrir(abierto: boolean) {
-        setOpen(abierto);
-        if (!abierto) return;
-        setResumen(null);
-        setCargando(true);
-        try {
-            setResumen(await obtenerResumenRestauracion(clienteId));
-        } catch (error) {
-            console.error(error);
-            toast.error('No se pudo calcular el impacto');
-            setOpen(false);
-        } finally {
-            setCargando(false);
-        }
-    }
-
-    function confirmar() {
-        startTransition(async () => {
-            try {
-                const resultado = await restaurarCliente(clienteId);
-                if (!resultado.ok) {
-                    toast.error(resultado.error);
-                    return;
-                }
-                toast.success('Cliente restaurado con sus servicios, cargos e ingresos');
-                setOpen(false);
-                router.refresh();
-            } catch (error) {
-                console.error(error);
-                toast.error('Ocurrió un error al restaurar el cliente');
-            }
-        });
-    }
-
-    return (
-        <Dialog open={open} onOpenChange={abrir}>
-            <DialogTrigger render={<Button variant="outline" size="sm">Restaurar</Button>} />
-            <DialogContent className="max-h-[90dvh] overflow-y-auto">
-                <DialogHeader>
-                    <DialogTitle>Restaurar Cliente</DialogTitle>
-                    <DialogDescription>{resumen?.clienteNombre ?? ''}</DialogDescription>
-                </DialogHeader>
-                {cargando && <p className="text-sm text-muted-foreground">Calculando el impacto...</p>}
-                {resumen && (
-                    <div className="space-y-3 text-sm">
-                        <ul className="space-y-1.5 rounded-md border p-3">
-                            <li>
-                                <span className="font-medium">Ingresos que vuelven a contar:</span> {resumen.cobros.cantidad}
-                                {resumen.cobros.porCuenta.map((c) => (
-                                    <span key={`${c.cuenta}-${c.moneda}`} className="block pl-3 text-muted-foreground">
-                                        {ORIGEN_FONDOS_LABELS[c.cuenta] ?? c.cuenta}: se suman {formatCurrency(c.monto, c.moneda)}
-                                    </span>
-                                ))}
-                            </li>
-                            <li><span className="font-medium">Cargos que vuelven:</span> {resumen.cargosQueVuelven}</li>
-                            <li>
-                                <span className="font-medium">Servicios que retoman desde hoy:</span>{' '}
-                                {resumen.serviciosQueReanudan.length === 0 ? 'ninguno' : resumen.serviciosQueReanudan.map((s) => s.nombre).join(', ')}
-                            </li>
-                            {resumen.serviciosQueSiguenInactivos.length > 0 && (
-                                <li>
-                                    <span className="font-medium">Siguen inactivos:</span>{' '}
-                                    {resumen.serviciosQueSiguenInactivos.map((s) => `${s.nombre} (${s.motivo})`).join(', ')}
-                                </li>
-                            )}
-                        </ul>
-                        <p className="text-muted-foreground">
-                            No se generan cargos por el tiempo que estuvo eliminado: cada servicio sigue su programación habitual desde hoy.
-                        </p>
-                    </div>
-                )}
-                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                    <Button variant="outline" onClick={() => setOpen(false)} disabled={isPending}>Cancelar</Button>
-                    <Button onClick={confirmar} disabled={isPending || cargando || !resumen}>{isPending ? 'Restaurando...' : 'Restaurar Cliente'}</Button>
                 </div>
             </DialogContent>
         </Dialog>

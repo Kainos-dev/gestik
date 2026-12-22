@@ -211,12 +211,12 @@ describe.skipIf(!url)('Ingresos extraordinarios, clientes eliminados y conversi�
         expect((await pool.query('SELECT count(*)::int AS n FROM cargos WHERE cliente_id = $1', [c])).rows[0].n).toBe(cargosCron);
         expect((await clientesActions.eliminarCliente(c, '', true)).ok).toBe(false); // ya eliminado
 
-        el('2027-03-12');
-        expect((await clientesActions.restaurarCliente(c)).ok).toBe(true);
-        expect(await ahorro()).toBe(antes);
-        expect((await pool.query('SELECT count(*)::int AS n FROM cargos WHERE retirado_at IS NULL AND cliente_id = $1 AND created_at < now() + interval \'1 day\'', [c])).rows[0].n).toBeGreaterThanOrEqual(cargosAntes);
-        expect((await getClientes()).some((x) => x.id === c)).toBe(true);
-        expect((await clientesActions.restaurarCliente(c)).ok).toBe(false);
+        // Auditoría: queda registrado qué se retiró, y el cliente no tiene forma de volver desde la app.
+        const { rows: [log] } = await pool.query('SELECT resumen, pagos_archivados FROM clientes_eliminados WHERE cliente_id = $1', [c]);
+        expect(log.pagos_archivados).toHaveLength(1);
+        expect(log.resumen.cobros.cantidad).toBe(1);
+        expect(cargosAntes).toBeGreaterThan(0);
+        expect((await pool.query('SELECT count(*)::int AS n FROM cargos WHERE retirado_at IS NULL AND cliente_id = $1', [c])).rows[0].n).toBe(0);
     });
 
     it('un ingreso en dólares se cobra en pesos con el blue del día, parcial y total, sin tocar otras cuentas', async () => {
@@ -246,36 +246,27 @@ describe.skipIf(!url)('Ingresos extraordinarios, clientes eliminados y conversi�
         expect(await mp()).toBe(m0 + 300000 + 50 * 1500);
     });
 
-    it('restaurar un cliente no genera cargos del tiempo eliminado y respeta los servicios desactivados', async () => {
+    it('un cliente eliminado desaparece de Avisos (también del historial) y sus servicios no generan nada', async () => {
         el('2027-03-12');
         const c = await cliente();
-        for (const tipo of ['SEO', 'HOSTING']) {
-            await servicios.crearServicio({
-                clienteId: c, tipo, precio: 1000, moneda: 'ARS', frecuencia: 'MENSUAL',
-                fechaInicio: dia('2027-03-10'), venceFinDeMes: false, fechaFin: null,
-            } as never);
-        }
+        await servicios.crearServicio({
+            clienteId: c, tipo: 'SEO', precio: 1000, moneda: 'ARS', frecuencia: 'MENSUAL',
+            fechaInicio: dia('2027-02-10'), venceFinDeMes: false, fechaFin: null,
+        } as never);
         await servicios.renovarServiciosVencidos();
-        const { rows: [{ id: hosting }] } = await pool.query(`SELECT id FROM servicios WHERE cliente_id = $1 AND tipo = 'HOSTING'`, [c]);
-        await pool.query(`INSERT INTO periodos_desactivacion (servicio_id, desde, hasta) VALUES ($1, '2027-03-11', NULL)`, [hosting]);
-        const cargos = async (tipo: string) =>
-            (await pool.query(`SELECT count(*)::int AS n FROM cargos g JOIN servicios s ON s.id = g.servicio_id WHERE g.cliente_id = $1 AND s.tipo = $2 AND g.retirado_at IS NULL`, [c, tipo])).rows[0].n;
-        const [seo0, host0] = [await cargos('SEO'), await cargos('HOSTING')];
-
-        expect((await clientesActions.eliminarCliente(c, 'prueba', false)).ok).toBe(true);
-        const previa = await clientesActions.obtenerResumenRestauracion(c);
-        expect(previa!.serviciosQueReanudan.map((s) => s.nombre)).toHaveLength(1);
-        expect(previa!.serviciosQueSiguenInactivos).toHaveLength(1);
-
-        el('2027-07-12'); // pasaron cuatro meses eliminado
-        expect((await clientesActions.restaurarCliente(c)).ok).toBe(true);
+        const { sincronizarAvisos } = await import('@/features/avisos/sincronizar');
+        await sincronizarAvisos();
+        const avisosDe = async () => (await pool.query('SELECT count(*)::int AS n FROM avisos WHERE clave LIKE $1', [`%${c}%`])).rows[0].n;
+        expect(await avisosDe()).toBeGreaterThan(0);
+        expect((await clientesActions.eliminarCliente(c, '', false)).ok).toBe(true);
+        expect(await avisosDe()).toBe(0);
+        await sincronizarAvisos();
+        expect(await avisosDe()).toBe(0);
+        expect((await getAvisos()).pendientes.some((a) => 'clienteId' in a && a.clienteId === c)).toBe(false);
+        el('2027-09-12');
+        const n = (await pool.query('SELECT count(*)::int AS n FROM cargos WHERE cliente_id = $1', [c])).rows[0].n;
         await servicios.renovarServiciosVencidos();
-        expect(await cargos('SEO')).toBe(seo0); // nada atrasado
-        expect(await cargos('HOSTING')).toBe(host0); // sigue desactivado
-        el('2027-08-11');
-        await servicios.renovarServiciosVencidos();
-        expect(await cargos('SEO')).toBe(seo0 + 1); // retoma con su programación habitual
-        expect(await cargos('HOSTING')).toBe(host0);
+        expect((await pool.query('SELECT count(*)::int AS n FROM cargos WHERE cliente_id = $1', [c])).rows[0].n).toBe(n);
     });
 
     it('Caja de Ahorro es independiente de Efectivo; una transferencia no es ingreso y no cambia el total', async () => {
