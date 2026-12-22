@@ -1,0 +1,20 @@
+{
+  "name": "Gestik",
+  "short_name": "Gestik",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1d1d1b",
+  "theme_color": "#1d1d1b",
+  "icons": [
+    {
+      "src": "/gestik-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/gestik-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

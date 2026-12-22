@@ -14,9 +14,9 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
 }
 
-// Todo pasa por acá salvo /login, los assets estáticos, el favicon, y el
+// Todo pasa por acá salvo /login, los assets estáticos, los íconos, y el
 // cron (/api/cron/*, que se autentica con CRON_SECRET en vez de la cookie
 // de sesión — Vercel lo llama server-to-server, sin PIN de por medio).
 export const config = {
-    matcher: ['/((?!login|api/cron|_next/static|_next/image|favicon.ico).*)'],
+    matcher: ['/((?!login|api/cron|_next/static|_next/image|favicon.ico|(?:icon[.]svg|apple-icon[.]png|manifest[.]webmanifest|gestik-(?:192|512)[.]png)$).*)'],
 };
