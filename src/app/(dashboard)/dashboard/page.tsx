@@ -135,7 +135,7 @@ export default async function DashboardPage() {
 
             <TipoCambioMensualGate mesesPendientes={mesesQueNecesitanTipoCambio} />
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:min-h-0 lg:flex-[1_1_0%]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3 lg:flex-[1_1_0%]">
                 <KpiDetalleCard
                     label={`Dinero que Ingresó en ${nombreMes(mesAnterior)}`}
                     value={valorEnPesos(cargosIngreso)}

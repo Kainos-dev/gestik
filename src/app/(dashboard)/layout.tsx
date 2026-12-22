@@ -24,7 +24,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
                 />
                 <div className="flex flex-1 flex-col overflow-hidden">
                     <Topbar />
-                    <main className="flex-1 overflow-y-auto bg-muted/30 p-4 sm:p-6">{children}</main>
+                    <main className="flex-1 overflow-y-auto bg-muted/30 p-4 sm:p-6 lg:py-4">{children}</main>
                 </div>
             </div>
         </MobileNavProvider>

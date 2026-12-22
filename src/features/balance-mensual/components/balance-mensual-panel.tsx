@@ -58,7 +58,7 @@ export function SaldosCuentaYAhorro({
     // El mismo cálculo que usa Avisos.
     const capacidad = capacidadArqUsd(arq, cotizacion?.venta ?? null);
     return (
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:min-h-0 lg:flex-[1.5_1_0%]">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:flex-[1.5_1_0%]">
             <TarjetaSaldo
                 titulo="Dinero en Mercado Pago"
                 align="start"
@@ -125,7 +125,7 @@ export function BalanceMensualPanel({
 
     return (
         // Segundo renglón: Sueldos, Gastos Fijos y Caja de Ahorro.
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:min-h-0 lg:flex-[1.5_1_0%]">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 lg:flex-[1.5_1_0%]">
             <TarjetaSueldos reparto={ultimoReparto} porcentajes={porcentajesSueldo} />
             <KpiDetalleCard
                 label="Gastos Fijos (por Mes)"
